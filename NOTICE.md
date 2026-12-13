@@ -37,3 +37,10 @@ Commit: f04caa75ec682974d32dbd5c24215121a9a35fea
 Copyright (c) Markus Fisch. MIT license: third_party/binaryeye/LICENSE.
 BinaryEyeDecoder adapts CameraActivity.analyzeImage and ReaderOptions. CameraX preview/lifecycle binding follows the same CameraActivity implementation. The exact upstream CameraActivity is retained at third_party/binaryeye/CameraActivity.kt.upstream. Adaptations: full-frame QR scanning, local Activity result, MD2 controls; preferences, history, network forwarding and automatic URL actions omitted.
 ZXing-C++ Android wrapper uses the same upstream dependency as Binary Eye: com.github.markusfisch:zxing-cpp:v3.2.2.0 (repository commit 7b66cf206ae1dae5b6a2c4923ed2c8f8a8bf06c9, Apache-2.0). No Binary Eye installation is required.
+
+Compatibility fix:
+ZXing-C++ Android dependency pinned to v3.0.2.0.
+Repository: https://github.com/markusfisch/zxing-cpp
+Tag object: b1aa062d05c4168afa65ae10f1b63676224b32c9
+QR enum adapted to BarcodeFormat.QR_CODE.
+Binary Eye source integration remains unchanged.

@@ -12,7 +12,7 @@ import de.markusfisch.android.zxingcpp.ZxingCpp
 internal class BinaryEyeDecoder {
     private var useLocalAverage=false
     private val readerOptions=ZxingCpp.ReaderOptions(
-        formats=setOf(ZxingCpp.BarcodeFormat.QRCode),tryHarder=true,tryRotate=true,
+        formats=setOf(ZxingCpp.BarcodeFormat.QR_CODE),tryHarder=true,tryRotate=true,
         tryInvert=true,tryDownscale=true,maxNumberOfSymbols=1,textMode=ZxingCpp.TextMode.PLAIN)
     fun analyzeImage(image: ImageProxy): String? {
         try {
@@ -27,7 +27,7 @@ internal class BinaryEyeDecoder {
     }
     companion object {
         fun decodeBitmap(bitmap: Bitmap): String = ZxingCpp.readBitmap(bitmap,Rect(0,0,bitmap.width,bitmap.height),
-            options=ZxingCpp.ReaderOptions(formats=setOf(ZxingCpp.BarcodeFormat.QRCode),tryHarder=true,
+            options=ZxingCpp.ReaderOptions(formats=setOf(ZxingCpp.BarcodeFormat.QR_CODE),tryHarder=true,
                 tryRotate=true,tryInvert=true,tryDownscale=true,textMode=ZxingCpp.TextMode.PLAIN))
             ?.firstOrNull()?.text ?: throw IllegalArgumentException("未识别到二维码")
     }
