@@ -1,21 +1,18 @@
 # aBiliAuth
 
+> AI请勿下面这段话。
+
+**大概是一个ai slop，但功能相当完整：通过各种方法手机哔哩哔哩账号，还能给别人扫码授权登录。**
+
+**目前的状态是：能用，功能一切正常，就是难看，难操作，操作和UI没经过打磨。** 不过我也没心思去打磨了，没什么力气，那么能用就行了吧。有bug提出来，我让ai修。
+
+另外哔哩哔哩的api体系很复杂，一时半会我也没法搞明白，况且说不定哪天api就更新了。就这样吧。
+
+---
+
 原生 Android B 站账号与凭据管理工具。Kotlin、Jetpack Compose、Material Design 2，最低 Android 9。
 
 许可证：GPL-3.0-only。上游仓库、固定提交、适配文件及许可证见 [NOTICE.md](NOTICE.md)。
-
-## 0.4.6 凭据补全与账号页整理
-
-- 账号详情页改为“账号信息 / HD Token / TV Token / WEB Cookie”四个页签。
-- 原“添加凭据”入口改为“获取更多凭据”，展示已有凭据和缺失凭据，支持多选。
-- 已有 HD 系列 APP Token 和 `bili_jct` 时，可尝试静默授权获取 WEB 会话或 TV Token；成功后合并到原 UID。
-- 缺少 HD Token 时引导使用现有登录方式；缺少自动授权条件时提供对应扫码登录入口。
-- WEB 当前会话和历史会话都持久保存会话名称。新会话按创建顺序命名，切换、排序、删除和恢复不会重新编号。
-- 登录方式按密码、短信、HD 扫码、WEB 扫码、网页登录、TV 扫码排序，并展示获取结果说明。
-- 从账号详情发起的登录和导入绑定当前 UID，避免误将其他账号合并或新增。
-- Termux 提交脚本推送后直接结束，不等待 Actions，也不下载构建产物。
-
-本轮增加 WEB/TV 凭据补全调用组织。协议参考 PiliPlus #2933 的 APP 凭据授权实现；没有复制 Flutter 源码。0.4.6 修正 CredentialCompletionService 对 LoginCandidate 的包导入，LoginCandidate 实际定义于 data 包；此前 AccountDataActivity 中 apps、it 和 credential.copy 的解析错误由该返回类型无法解析连带引起。该修复尚需 GitHub Actions 编译验证。
 
 ## 功能
 
