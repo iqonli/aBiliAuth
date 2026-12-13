@@ -102,7 +102,7 @@ class BrowserActivity: ComponentActivity() {
                     callback=null
                 } catch(_: Exception) {message="回调与本次登录不一致";callback=null}
             }}
-            Scaffold(modifier=Modifier.systemBarsPadding().imePadding(),topBar={TopAppBar(backgroundColor=MaterialTheme.colors.surface,contentColor=MaterialTheme.colors.onSurface,elevation=0.dp,
+            Scaffold(modifier=Modifier.systemBarsPadding().imePadding(),topBar={TopAppBar(backgroundColor=MaterialTheme.colors.surface,contentColor=MaterialTheme.colors.onSurface,
                 title={Text("网页登录")},navigationIcon={IconButton(onClick={finish()}){Icon(Icons.Default.Close,"关闭")}},actions={
                     IconButton(onClick={(popup ?:view)?.goBack()}){Icon(Icons.Default.ArrowBack,"返回")}
                     IconButton(onClick={(popup ?:view)?.reload()}){Icon(Icons.Default.Refresh,"刷新")}
@@ -133,7 +133,7 @@ class BrowserActivity: ComponentActivity() {
                     }
                     if(message.isNotBlank()) Text(message,modifier=Modifier.padding(horizontal=16.dp))
                     if(qqPage) OutlinedButton(onClick={
-                        (popup ?:view)?.evaluateJavascript(QqPageAssist.activate) {result ->if(result!="true") message="未找到网页授权按钮，可在网页中继续操作"}
+                        (popup ?:view)?.evaluateJavascript(QqPageAssist.activate) {result ->if(result!="true") message="未找到 QQ 授权按钮"}
                     },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp)){Text("QQ 授权")}
                     Button(onClick={val records=capture();if(records.isEmpty()) message="未读取到 Cookie" else preview=records},enabled=ready,modifier=Modifier.fillMaxWidth().padding(16.dp)){Text("读取 Cookie")}
                 }
@@ -142,7 +142,7 @@ class BrowserActivity: ComponentActivity() {
             preview?.let {records ->AlertDialog(onDismissRequest={preview=null},title={Text("Cookie ${records.size} 项")},text={Column(Modifier.heightIn(max=260.dp).verticalScroll(rememberScrollState())){records.forEach {Text("${it.name} ${it.domain}")}}},confirmButton={TextButton(onClick={
                 try {val file=PendingCapture.write(this@BrowserActivity,records);setResult(Activity.RESULT_OK,Intent().putExtra("capture",file));finish()}
                 catch(_: Exception) {message="Cookie 保存失败"}
-            }){Text("保存账号")}},dismissButton={TextButton(onClick={preview=null}){Text("返回")}})}
+            }){Text("验证并保存")}},dismissButton={TextButton(onClick={preview=null}){Text("返回")}})}
         }}
     }
     override fun onDestroy() {popup?.destroy();popup=null;view?.destroy();view=null;super.onDestroy()}

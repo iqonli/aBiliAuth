@@ -6,6 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import io.github.iqonli.abiliauth.ui.SectionLabel
+import io.github.iqonli.abiliauth.ui.StatusMessage
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
@@ -30,6 +34,7 @@ class QrAuthorizationActivity: ComponentActivity() {
     private var credentialId by mutableStateOf("")
     private var message by mutableStateOf("")
     private var busy by mutableStateOf(false)
+    private var loaded by mutableStateOf(false)
     private var prepared by mutableStateOf<PreparedQrAuthorization?>(null)
     private var service: OfficialQrAuthorizationService?=null
     private var lastQr=""
@@ -75,52 +80,111 @@ class QrAuthorizationActivity: ComponentActivity() {
         val result=bound.prepare(qr)
         service=bound;prepared=result
     }
+    override fun onSaveInstanceState(outState: Bundle) {
+        selectedMid?.let { outState.putLong("mid", it) }
+        outState.putString("credentialId", credentialId)
+        super.onSaveInstanceState(outState)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        selectedMid=intent.getLongExtra("mid",0).takeIf {it>0}
-        setContent {AuthTheme {
+        selectedMid = (savedInstanceState?.getLong("mid") ?: intent.getLongExtra("mid", 0)).takeIf { it > 0 }
+        credentialId = savedInstanceState?.getString("credentialId").orEmpty()
+        setContent { AuthTheme {
             val state by repo.state.collectAsState()
-            var raw by remember {mutableStateOf("")}
-            var accountMenu by remember {mutableStateOf(false)}
-            LaunchedEffect(state.accounts,selectedMid) {
-                if(selectedMid==null) selectedMid=state.activeMid ?:state.accounts.firstOrNull()?.mid
-                val account=state.accounts.find {it.mid==selectedMid}
-                if(account!=null && account.appCredentials.none {it.credentialId==credentialId}) credentialId=CredentialSelection.choose(account)?.credentialId.orEmpty()
+            var raw by remember { mutableStateOf("") }
+            var accountMenu by remember { mutableStateOf(false) }
+            var credentialMenu by remember { mutableStateOf(false) }
+            var paste by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(loaded, state.accounts, selectedMid) {
+                if (!loaded) return@LaunchedEffect
+                if (selectedMid == null || state.accounts.none { it.mid == selectedMid }) selectedMid = state.activeMid ?: state.accounts.firstOrNull()?.mid
+                val account = state.accounts.find { it.mid == selectedMid }
+                if (account != null && account.appCredentials.none { it.credentialId == credentialId }) {
+                    credentialId = CredentialSelection.choose(account)?.credentialId.orEmpty()
+                    prepared = null
+                }
             }
-            LaunchedEffect(Unit) {launchOperation {repo.load()}}
-            Scaffold(modifier=Modifier.systemBarsPadding().imePadding(),topBar={TopAppBar(backgroundColor=MaterialTheme.colors.surface,contentColor=MaterialTheme.colors.onSurface,elevation=0.dp,title={Text("扫码授权")},navigationIcon={IconButton(onClick={finish()}){Icon(Icons.Default.ArrowBack,"返回")}})}) {padding ->
-                Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if(message.isNotEmpty()) Text(message)
-                    Text("为其他设备登录",style=MaterialTheme.typography.h5)
-                    val account=state.accounts.find {it.mid==selectedMid}
-                    Box {
-                        OutlinedButton(onClick={accountMenu=true},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
-                            Column(Modifier.weight(1f)) {Text(account?.displayName ?: "选择账号");account?.let {Text("UID ${it.mid}",style=MaterialTheme.typography.caption)}}
-                            Icon(Icons.Default.ArrowDropDown,null)
+            LaunchedEffect(Unit) { launchOperation { repo.load(); loaded = true } }
+            Scaffold(modifier = Modifier.systemBarsPadding().imePadding(), topBar = {
+                TopAppBar(backgroundColor = MaterialTheme.colors.surface, contentColor = MaterialTheme.colors.onSurface,
+                    title = { Text("扫码授权") }, navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") } })
+            }) { padding ->
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (message.isNotBlank()) StatusMessage(message, dismiss = { message = "" })
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                        SectionLabel("授权账号")
+                        val account = state.accounts.find { it.mid == selectedMid }
+                        val credential = account?.appCredentials?.find { it.credentialId == credentialId }
+                        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box {
+                                OutlinedButton(onClick = { accountMenu = true }, enabled = !busy && state.accounts.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                                        Text(account?.displayName ?: "选择账号")
+                                        account?.let { Text("UID ${it.mid}", style = MaterialTheme.typography.caption) }
+                                    }
+                                    Icon(Icons.Default.ArrowDropDown, null)
+                                }
+                                DropdownMenu(accountMenu, { accountMenu = false }) {
+                                    state.accounts.forEach { a ->
+                                        DropdownMenuItem(enabled = !busy, onClick = { selectedMid = a.mid; credentialId = ""; prepared = null; service = null; accountMenu = false }) {
+                                            Column { Text(a.displayName); Text("UID ${a.mid}", style = MaterialTheme.typography.caption) }
+                                        }
+                                    }
+                                }
+                            }
+                            if (state.accounts.isEmpty() && !busy) Text("先添加账号和 APP 凭据")
+                            Box {
+                                OutlinedButton(onClick = { credentialMenu = true }, enabled = !busy && !account?.appCredentials.isNullOrEmpty(), modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                                        Text(credential?.let { it.alias.ifBlank { it.platform } } ?: "选择 APP 凭据")
+                                        credential?.let { Text("${it.platform}  /  ${it.state}", style = MaterialTheme.typography.caption) }
+                                    }
+                                    Icon(Icons.Default.ArrowDropDown, null)
+                                }
+                                DropdownMenu(credentialMenu, { credentialMenu = false }) {
+                                    account?.appCredentials?.forEachIndexed { index, c ->
+                                        DropdownMenuItem(enabled = !busy, onClick = { credentialId = c.credentialId; prepared = null; service = null; credentialMenu = false }) {
+                                            Column {
+                                                Text(c.alias.ifBlank { "${c.platform} ${index + 1}" })
+                                                Text("${c.state}${if (account?.defaultAppCredentialId == c.credentialId) "  默认" else ""}", style = MaterialTheme.typography.caption)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (account != null && account.appCredentials.isEmpty()) {
+                                Text("缺少 APP 凭据")
+                                TextButton(onClick = { startActivity(android.content.Intent(this@QrAuthorizationActivity, io.github.iqonli.abiliauth.ui.AccountDataActivity::class.java).putExtra("mid", account.mid)) }) { Text("管理凭据") }
+                            }
                         }
-                        DropdownMenu(accountMenu,{accountMenu=false}) {state.accounts.forEach {a ->DropdownMenuItem(onClick={selectedMid=a.mid;credentialId="";prepared=null;accountMenu=false}){Text("${a.displayName} UID ${a.mid}")}}}
-                    }
-                    Text("授权凭据",style=MaterialTheme.typography.subtitle1)
-                    account?.appCredentials?.forEachIndexed {index,c ->Row {
-                        RadioButton(credentialId==c.credentialId,{if(!busy){credentialId=c.credentialId;prepared=null}})
-                        Text("${c.alias.ifBlank {c.platform+" 凭据 "+(index+1)}}${if(account.defaultAppCredentialId==c.credentialId) "（默认）" else ""}")
-                    }}
-                    if(account!=null && account.appCredentials.isEmpty()) Text("缺少 APP 凭据")
-                    Button(onClick={scanner.launch(Unit)},modifier=Modifier.fillMaxWidth().height(48.dp),enabled=!busy && credentialId.isNotEmpty()){Text("扫描二维码")}
-                    OutlinedButton(onClick={image.launch("image/*")},modifier=Modifier.fillMaxWidth(),enabled=!busy && credentialId.isNotEmpty()){Text("从图片识别")}
-                    OutlinedTextField(raw,{raw=it},label={Text("二维码内容")},modifier=Modifier.fillMaxWidth())
-                    TextButton(onClick={prepare(raw)},enabled=!busy && credentialId.isNotEmpty() && raw.isNotBlank()){Text("读取授权请求")}
-                    if(lastQr.isNotBlank() && prepared==null && !busy) TextButton(onClick={prepare(lastQr)},enabled=credentialId.isNotBlank()){Text("使用所选凭据重试")}
-                    prepared?.let {p ->
-                        Text("${p.accountName} UID ${p.mid}",style=MaterialTheme.typography.h6)
-                        Text("授权 ${p.qr.type.localizedLabel()} 登录")
-                        p.location?.let {Text(it)}
-                        Button(onClick={launchOperation {service!!.confirm(p);prepared=null;message="授权成功"}},enabled=!busy){Text("确认授权")}
-                        TextButton(onClick={prepared=null},enabled=!busy){Text("取消")}
+                        SectionLabel("其他设备的登录二维码")
+                        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = { scanner.launch(Unit) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy && credentialId.isNotBlank()) { Icon(Icons.Default.CropFree, null); Spacer(Modifier.width(8.dp)); Text("扫描二维码") }
+                            OutlinedButton(onClick = { image.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !busy && credentialId.isNotBlank()) { Text("从图片识别") }
+                            TextButton(onClick = { paste = !paste }) { Text(if (paste) "收起文本输入" else "输入二维码内容") }
+                            if (paste) {
+                                OutlinedTextField(raw, { raw = it }, label = { Text("二维码内容") }, modifier = Modifier.fillMaxWidth())
+                                TextButton(onClick = { prepare(raw) }, enabled = !busy && credentialId.isNotBlank() && raw.isNotBlank()) { Text("读取请求") }
+                            }
+                            if (lastQr.isNotBlank() && prepared == null && !busy) TextButton(onClick = { prepare(lastQr) }, enabled = credentialId.isNotBlank()) { Text("使用所选凭据重试") }
+                        }
                     }
                 }
             }
-        }}
+            prepared?.let { p ->
+                val account = state.accounts.find { it.mid == selectedMid }
+                val credential = account?.appCredentials?.find { it.credentialId == credentialId }
+                AlertDialog(onDismissRequest = { if (!busy) prepared = null }, title = { Text("确认登录授权") },
+                    text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${p.accountName}\nUID ${p.mid}")
+                        Text(credential?.let { it.alias.ifBlank { it.platform } }.orEmpty())
+                        Text(p.qr.type.localizedLabel())
+                        p.location?.let { Text(it) }
+                    } },
+                    confirmButton = { TextButton(onClick = { launchOperation { service!!.confirm(p); prepared = null; lastQr = ""; message = "授权成功" } }, enabled = !busy) { Text(if (busy) "授权中" else "授权登录") } },
+                    dismissButton = { TextButton(onClick = { prepared = null }, enabled = !busy) { Text("取消") } })
+            }
+        } }
     }
 }

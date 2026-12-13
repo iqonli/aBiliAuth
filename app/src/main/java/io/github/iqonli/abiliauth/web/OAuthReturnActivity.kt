@@ -12,7 +12,7 @@ class OAuthReturnActivity: Activity() {
             require(System.currentTimeMillis()-prefs.getLong("started",0)<900_000)
             val callback=OAuthReturnPolicy.validate(raw,prefs.getString("state",null))
             startActivity(Intent(this,BrowserActivity::class.java).putExtra("oauth_return",callback).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-        } catch(_: Exception) {android.widget.Toast.makeText(this,"没有匹配的 QQ 登录会话",android.widget.Toast.LENGTH_SHORT).show()}
+        } catch(_: Exception) {android.widget.Toast.makeText(this,"QQ 登录会话不匹配",android.widget.Toast.LENGTH_SHORT).show()}
         finish()
     }
 }

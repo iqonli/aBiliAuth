@@ -82,7 +82,10 @@ class MainActivity: ComponentActivity() {
                 browser={ a -> activate=a;browser.launch(Intent(this@MainActivity,BrowserActivity::class.java)) },
                 importFile={ a,p -> activate=a;importPlatform=p;textFile.launch(arrayOf("application/json","text/*","application/octet-stream")) },
                 scan={ a -> activate=a;scanner.launch(Unit) },
-                image={ a -> activate=a;qrImage.launch("image/*") })
+                image={ a -> activate=a;qrImage.launch("image/*") },
+                startAdding=intent.getBooleanExtra("add",false),
+                suggestedMid=intent.getLongExtra("mid",0).takeIf {it>0}?.toString().orEmpty(),
+                closeAdd={finish()})
         } }
     }
 }

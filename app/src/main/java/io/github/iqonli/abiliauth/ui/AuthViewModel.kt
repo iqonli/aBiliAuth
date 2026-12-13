@@ -44,6 +44,7 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
     }
     fun prepareLogin(mode: String) { resetLogin();if(mode in listOf("tv","hd","web")) qr(mode);if(mode=="transfer") beginTransfer() }
     fun activate(mid: Long) = action { repository.activate(mid) }
+    fun move(mid: Long,direction: Int) = action { repository.move(mid,direction) }
     fun remove(mid: Long) = action { repository.remove(mid) }
     fun rename(mid: Long,alias: String,note: String) = action { repository.rename(mid,alias,note) }
     private fun action(block: suspend ()->Unit) {
@@ -117,7 +118,7 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
         retryable { smsKey=engine.sendSms(smsPhone,smsCid);mutable.update { it.copy(smsSent=true,notice="验证码已发送") } }
     }
     fun sms(code: String,activate: Boolean) {
-        if(smsKey.isBlank()) { message("请先获取验证码");return }
+        if(smsKey.isBlank()) { message("尚未获取验证码");return }
         retryable { store(engine.sms(smsPhone,smsCid,code,smsKey),activate) }
     }
     fun sendRisk() {
@@ -128,7 +129,7 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
     }
     fun verifyRisk(code: String,activate: Boolean) {
         val r=risk ?: return
-        if(riskKey.isBlank() || code.isBlank()) { message("请先获取验证码");return }
+        if(riskKey.isBlank() || code.isBlank()) { message("尚未获取验证码");return }
         retryable { store(engine.verifyRisk(r,riskKey,code),activate) }
     }
     fun importText(raw: String,activate: Boolean,platform: String) = action {
@@ -147,7 +148,7 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
         val candidates=CredentialImport.parse(raw,platform)
         val accounts=candidates.map {c ->
             val mid=c.mid ?: c.cookies.find {it.name=="DedeUserID"}?.value?.toLongOrNull()
-                ?: throw LoginFailure("未验证保存需要 UID 或 DedeUserID")
+                ?: throw LoginFailure("缺少 UID 或 DedeUserID")
             require(mid>0) {"UID 无效"}
             BiliAccount(mid,c.name,c.face,cookies=c.cookies,appCredentials=c.apps,webRefreshToken=c.webRefreshToken,source="手动保存",webState="未验证")
         }
@@ -156,7 +157,7 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
         mutable.update {it.copy(saved=true,notice="已保存 ${accounts.size} 个账号")}
     }
     fun saveAppUnverified(mid: String,token: String,refresh: String,platform: String,activate: Boolean)=action {
-        val uid=mid.toLongOrNull() ?: throw LoginFailure("未验证保存需要 UID")
+        val uid=mid.toLongOrNull() ?: throw LoginFailure("缺少 UID")
         require(uid>0 && token.isNotBlank()) {"UID 或 Token 为空"}
         repository.save(BiliAccount(uid,appCredentials=listOf(AppCredential(platform,token,refresh)),webState="未添加",source="手动保存"),activate)
         mutable.update {it.copy(saved=true,notice="已保存")}

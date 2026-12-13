@@ -11,9 +11,9 @@ Single Android application module. Kotlin and Material Design 2.
 | transfer | Pinned BiliPai RSA/AES encrypted QR reception |
 | authorization | Adapted BiliPai check/scene/confirm transaction and selected credential binding |
 | scanner | Binary Eye source adaptation, CameraX, native ZXing-C++ frame and image decode |
-| ui | MD2 route enum, account center, login forms, field/JSON editor, backups |
+| ui | MD2 account list, grouped add flow, shared login forms, WEB/APP/account tabs, field/JSON editor, dedicated backups |
 
-AccountRepository is the sole writer. LoginEngine never reads the active account. The homepage routes account cards to AccountDataActivity; no second account detail implementation remains.
+AccountRepository is the sole writer. LoginEngine never reads the active account. The homepage routes account list rows to AccountDataActivity; no second account detail implementation remains.
 
 Same platform + accessToken identifies an APP credential for merge. Re-login and backup merge preserve the existing credential ID, alias and default binding. WEB histories distinguish both Cookies and refresh credentials. Updating Cookies to a different session without new refresh material clears the old refresh token.
 
@@ -28,3 +28,11 @@ QqPageAssist only restyles and clicks existing page controls on the QQ login hos
 Use NOTICE.md's pinned commits as the comparison base. Compare upstream login/signing/captcha/risk and authorization files first. Apply relevant upstream changes without importing video/player/plugins. Keep UI and account repository changes separate from protocol changes. Update NOTICE.md with the new commit and adaptation list.
 
 GitHub Actions checks compilation, unit tests, lint and signed packaging. Protocol endpoint changes still require one real account flow on a device. An upstream update does not update the installed app automatically.
+
+## Frontend 0.4.1
+
+AuthApp owns the account list, add chooser/form and About routes. Components.kt contains shared MD2 list rows, section labels and status messages; LoginForms.kt calls the original AuthViewModel entry points. AuthViewModel adds only a forwarding method for the existing repository.move operation.
+
+AccountDataActivity without a mid opens backups. With a mid it opens WEB, APP and account tabs. Its Add action starts MainActivity with add=true and a suggested mid; the isolated add instance finishes on save or leaving its chooser. UID is prefilled only for manual APP import, and the repository still determines merge/new-account behavior by validated UID. Back from a form cancels the existing login task and returns to the chooser. Passwords, tokens and raw imports stay in memory, outside saved UI state.
+
+QrAuthorizationActivity keeps the existing check/scene/confirm operation methods. Its confirmation dialog uses the prepared request; the service's account revision binding remains intact. Account selection is restored before choosing a default credential after repository load.
