@@ -271,15 +271,15 @@ fun AuthApp(
         }
     }
     deleting?.let { account ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除账号") }, text = { Text("${account.displayName}\nUID ${account.mid}") },
+        AppDialog(onDismissRequest = { deleting = null }, title = { Text("删除账号") }, text = { Text("${account.displayName}\nUID ${account.mid}") },
             confirmButton = { TextButton(onClick = { vm.remove(account.mid); deleting = null }, enabled = !ui.busy) { Text("删除") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } })
     }
     editing?.let { account ->
         var alias by remember(account.mid) { mutableStateOf(account.alias) }
         var note by remember(account.mid) { mutableStateOf(account.note) }
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text("编辑备注") },
-            text = { DialogScrollColumn(dialogMaxHeight) {
+        AppDialog(onDismissRequest = { editing = null }, title = { Text("编辑备注") },
+            text = { DialogScrollColumn() {
                 Field(alias, { alias = it }, "备注名称")
                 Field(note, { note = it }, "说明", singleLine = false)
             } },

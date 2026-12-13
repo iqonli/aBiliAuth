@@ -445,15 +445,15 @@ class AccountDataActivity: ComponentActivity() {
                 }
             }
             exportCookies?.let { json ->
-                AlertDialog(onDismissRequest = { exportCookies = null }, title = { Text("导出 Cookie 为 JSON") },
+                AppDialog(onDismissRequest = { exportCookies = null }, title = { Text("导出 Cookie 为 JSON") },
                     text = { ExportButtons(json) { exportCookies = null } },
                     confirmButton = { TextButton(onClick = { exportCookies = null }) { Text("关闭") } })
             }
             if (rename && account != null) {
                 var alias by remember(account.mid) { mutableStateOf(account.alias) }
                 var note by remember(account.mid) { mutableStateOf(account.note) }
-                AlertDialog(onDismissRequest = { rename = false }, title = { Text("编辑备注") },
-                    text = { DialogScrollColumn(dialogMaxHeight) {
+                AppDialog(onDismissRequest = { rename = false }, title = { Text("编辑备注") },
+                    text = { DialogScrollColumn() {
                         OutlinedTextField(alias, { alias = it }, modifier = Modifier.fillMaxWidth(), label = { Text("备注名称") }, singleLine = true)
                         OutlinedTextField(note, { note = it }, modifier = Modifier.fillMaxWidth().heightIn(min = minOf(96.dp, dialogMaxHeight * 0.65f), max = dialogMaxHeight * 0.65f), label = { Text("说明") }, maxLines = 8)
                     } },
@@ -461,12 +461,12 @@ class AccountDataActivity: ComponentActivity() {
                     dismissButton = { TextButton(onClick = { rename = false }) { Text("取消") } })
             }
             deleteCredential?.let { action ->
-                AlertDialog(onDismissRequest = { deleteCredential = null }, title = { Text("删除此凭据？") },
+                AppDialog(onDismissRequest = { deleteCredential = null }, title = { Text("删除此凭据？") },
                     confirmButton = { TextButton(onClick = { deleteCredential = null; action() }, enabled = !busy) { Text("删除") } },
                     dismissButton = { TextButton(onClick = { deleteCredential = null }) { Text("取消") } })
             }
-            if(confirmDelete) AlertDialog(onDismissRequest={confirmDelete=false},title={Text("删除 ${selected.size} 个账号")},confirmButton={TextButton(onClick={confirmDelete=false;work {repo.removeMany(selected);selected=emptySet();if(mid!=null) withContext(Dispatchers.Main) {finish()}}}){Text("删除")}},dismissButton={TextButton(onClick={confirmDelete=false}){Text("取消")}})
-            importText?.let {value -> AlertDialog(
+            if(confirmDelete) AppDialog(onDismissRequest={confirmDelete=false},title={Text("删除 ${selected.size} 个账号")},confirmButton={TextButton(onClick={confirmDelete=false;work {repo.removeMany(selected);selected=emptySet();if(mid!=null) withContext(Dispatchers.Main) {finish()}}}){Text("删除")}},dismissButton={TextButton(onClick={confirmDelete=false}){Text("取消")}})
+            importText?.let {value -> AppDialog(
                 onDismissRequest={importText=null},
                 title={Text("粘贴备份")},
                 text={OutlinedTextField(value,{importText=it},modifier=Modifier.fillMaxWidth().heightIn(min=minOf(120.dp,dialogMaxHeight),max=dialogMaxHeight),maxLines=8)},
@@ -476,7 +476,7 @@ class AccountDataActivity: ComponentActivity() {
             pendingBackup?.let {backup ->
                 var conflict by remember(backup) {mutableStateOf(ImportConflict.KEEP_METADATA)}
                 var bindings by remember(backup) {mutableStateOf(false)}
-                AlertDialog(onDismissRequest={pendingBackup=null},title={Text("恢复 ${backup.accounts.size} 个账号")},text={DialogScrollColumn(dialogMaxHeight) {
+                AppDialog(onDismissRequest={pendingBackup=null},title={Text("恢复 ${backup.accounts.size} 个账号")},text={DialogScrollColumn() {
                     backup.accounts.forEach {Text("${it.displayName} UID ${it.mid}${if(state.accounts.any {a ->a.mid==it.mid}) "（已存在）" else ""}")}
                     Text("重复 UID")
                     listOf(ImportConflict.KEEP_METADATA to "更新凭据，保留本地备注和排序",ImportConflict.OVERWRITE to "使用备份覆盖",ImportConflict.SKIP to "跳过").forEach {(v,label) ->Row(Modifier.fillMaxWidth().clickable(enabled=!busy) {conflict=v},verticalAlignment=Alignment.CenterVertically) {RadioButton(conflict==v,null,enabled=!busy);Text(label,modifier=Modifier.weight(1f).padding(vertical=12.dp))}}
@@ -485,7 +485,7 @@ class AccountDataActivity: ComponentActivity() {
             }
             editor?.let {edit ->
                 var raw by remember(edit) {mutableStateOf(edit.text)}
-                AlertDialog(onDismissRequest={editor=null},title={Text("编辑凭据")},text={CredentialEditor(edit.kind,raw,{raw=it})},confirmButton={TextButton(onClick={work {
+                AppDialog(onDismissRequest={editor=null},title={Text("编辑凭据")},text={CredentialEditor(edit.kind,raw,{raw=it})},confirmButton={TextButton(onClick={work {
                     val a=repo.state.value.accounts.single {it.mid==edit.mid}
                     check(a.revision==edit.revision) {"凭据已更新，请重新打开"}
                     when {
@@ -545,7 +545,7 @@ private data class EditPayload(val mid: Long,val revision: String,val kind: Stri
     var source by remember(kind) {mutableStateOf(!structured)}
     val obj=runCatching {BackupCodec.json.parseToJsonElement(raw) as? JsonObject}.getOrNull()
     val dialogMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.55f
-    DialogScrollColumn(dialogMaxHeight) {
+    DialogScrollColumn() {
         if(structured) TextButton(onClick={source=!source}){Text(if(source) "字段编辑" else "原始 JSON")}
         if(source || obj==null) OutlinedTextField(
             raw, change,

@@ -4,6 +4,7 @@ package io.github.iqonli.abiliauth.web
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.*
+import io.github.iqonli.abiliauth.ui.AppDialog
 import android.os.Bundle
 import android.provider.Settings
 import android.webkit.*
@@ -470,7 +471,7 @@ class BrowserActivity : ComponentActivity() {
                 }
 
                 detectedCookies?.let { records ->
-                    AlertDialog(
+                    AppDialog(
                         onDismissRequest = { detectedCookies = null },
                         title = { Text("已检测到可用 Cookie") },
                         confirmButton = {
@@ -486,7 +487,7 @@ class BrowserActivity : ComponentActivity() {
                 }
 
                 paste?.let { text ->
-                    AlertDialog(
+                    AppDialog(
                         onDismissRequest = { paste = null },
                         title = { Text("QQ 回调链接") },
                         text = {
@@ -508,14 +509,12 @@ class BrowserActivity : ComponentActivity() {
                 }
 
                 preview?.let { records ->
-                    AlertDialog(
+                    AppDialog(
                         onDismissRequest = { preview = null },
                         title = { Text("Cookie ${records.size} 项") },
                         text = {
-                            LazyColumn(
-                                Modifier.fillMaxWidth().heightIn(max = dialogMaxHeight)
-                            ) {
-                                items(records) { record ->
+                            Column(Modifier.fillMaxWidth()) {
+                                records.forEach { record ->
                                     Text("${record.name} ${record.domain}", modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                                 }
                             }

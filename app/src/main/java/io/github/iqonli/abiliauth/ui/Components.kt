@@ -50,16 +50,12 @@ internal fun FloatingSnackbarHost(hostState: SnackbarHostState) {
 
 @Composable
 internal fun DialogScrollColumn(
-    maxHeight: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // Scrolling and keyboard insets belong to AppDialog's viewport, not its children.
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(max = maxHeight)
-            .imePadding()
-            .verticalScroll(rememberScrollState()),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content
     )

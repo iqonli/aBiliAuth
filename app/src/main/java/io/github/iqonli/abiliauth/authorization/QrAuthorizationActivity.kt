@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.iqonli.abiliauth.authorization
 
+import io.github.iqonli.abiliauth.ui.AppDialog
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -188,7 +189,7 @@ class QrAuthorizationActivity: ComponentActivity() {
             prepared?.let { p ->
                 val account = state.accounts.find { it.mid == selectedMid }
                 val credential = account?.appCredentials?.find { it.credentialId == credentialId }
-                AlertDialog(onDismissRequest = { if (!busy) prepared = null }, title = { Text("确认登录授权") },
+                AppDialog(onDismissRequest = { if (!busy) prepared = null }, title = { Text("确认登录授权") },
                     text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${p.accountName}\nUID ${p.mid}")
                         Text(credential?.let { it.alias.ifBlank { it.platform } }.orEmpty())
