@@ -13,8 +13,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
 import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
+import io.github.iqonli.abiliauth.scanner.ScanContract
 import io.github.iqonli.abiliauth.data.CookieRecord
 import io.github.iqonli.abiliauth.login.CaptchaAnswer
 import io.github.iqonli.abiliauth.ui.*
@@ -85,7 +84,7 @@ class MainActivity: ComponentActivity() {
             AuthApp(vm,
                 browser={ a -> activate=a;browser.launch(Intent(this@MainActivity,BrowserActivity::class.java)) },
                 importFile={ a,p -> activate=a;importPlatform=p;textFile.launch(arrayOf("application/json","text/*","application/octet-stream")) },
-                scan={ a -> activate=a;scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("").setBeepEnabled(false).setOrientationLocked(false)) },
+                scan={ a -> activate=a;scanner.launch(Unit) },
                 image={ a -> activate=a;qrImage.launch("image/*") })
         } }
     }

@@ -30,3 +30,10 @@ desktop WebView capture, and account-only transfer reception.
 Third-party libraries keep their own licenses. Their Maven coordinates are in app/build.gradle.kts.
 
 0.2.1 additionally adapts BiliPai OfficialQrAuthorizationService.kt, BilibiliLoginQr.kt and TvQrConfirmationPolicy.kt at the same pinned commit. Endpoint sequence and signed form fields are retained. Changes: selected-account callback, complete credential matching, multi-platform signing dispatch, concise messages, and a Retrofit JSON adapter.
+
+Binary Eye source integration (0.2.3)
+Repository: https://github.com/markusfisch/BinaryEye
+Commit: f04caa75ec682974d32dbd5c24215121a9a35fea
+Copyright (c) Markus Fisch. MIT license: third_party/binaryeye/LICENSE.
+BinaryEyeDecoder adapts CameraActivity.analyzeImage and ReaderOptions. CameraX preview/lifecycle binding follows the same CameraActivity implementation. The exact upstream CameraActivity is retained at third_party/binaryeye/CameraActivity.kt.upstream. Adaptations: full-frame QR scanning, local Activity result, MD2 controls; preferences, history, network forwarding and automatic URL actions omitted.
+ZXing-C++ Android wrapper uses the same upstream dependency as Binary Eye: com.github.markusfisch:zxing-cpp:v3.2.2.0 (repository commit 7b66cf206ae1dae5b6a2c4923ed2c8f8a8bf06c9, Apache-2.0). No Binary Eye installation is required.

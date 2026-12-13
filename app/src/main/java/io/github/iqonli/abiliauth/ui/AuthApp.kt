@@ -130,7 +130,7 @@ fun AuthApp(vm: AuthViewModel,browser: (Boolean)->Unit,importFile: (Boolean,Stri
                     }
                 }
                 "about" -> Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Text("aBiliAuth 0.2.2",style=MaterialTheme.typography.h5)
+                    Text("aBiliAuth 0.2.4",style=MaterialTheme.typography.h5)
                     Text("GPL-3.0-only")
                     Text("基于 BiliPai 登录实现，参考 PiliPlus 账号管理。")
                     Text("github.com/iqonli/aBiliAuth")

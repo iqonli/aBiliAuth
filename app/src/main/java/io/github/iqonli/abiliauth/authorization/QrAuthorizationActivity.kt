@@ -13,8 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
+import io.github.iqonli.abiliauth.scanner.ScanContract
 import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
 import android.graphics.BitmapFactory
@@ -96,7 +95,7 @@ class QrAuthorizationActivity: ComponentActivity() {
                         Text("${c.platform} 凭据 ${index+1}")
                     }}
                     if(account!=null && account.appCredentials.isEmpty()) Text("缺少 APP 凭据")
-                    Button(onClick={scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("").setBeepEnabled(false).setOrientationLocked(false))},enabled=!busy && credentialId.isNotEmpty()){Text("扫描二维码")}
+                    Button(onClick={scanner.launch(Unit)},enabled=!busy && credentialId.isNotEmpty()){Text("扫描二维码")}
                     OutlinedButton(onClick={image.launch("image/*")},enabled=!busy && credentialId.isNotEmpty()){Text("从图片识别")}
                     OutlinedTextField(raw,{raw=it},label={Text("二维码内容")},modifier=Modifier.fillMaxWidth())
                     TextButton(onClick={prepare(raw)},enabled=!busy && credentialId.isNotEmpty() && raw.isNotBlank()){Text("读取授权请求")}

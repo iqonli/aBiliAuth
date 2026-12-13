@@ -37,3 +37,11 @@
 ## 0.2.2
 
 修复 Compose 作用域内 run 函数名称冲突，以及 LoginCandidate 误插入字段导致的位置参数不兼容。增加完整多凭据、WEB 历史和空安装恢复用例。未本地构建，提交 GitHub Actions 执行。
+
+## 0.2.3
+
+Binary Eye CameraActivity 相机帧解码源码已适配为内置扫描器；二维码授权、登录及迁移协议未修改。两处图片识别入口改用同款 ZXing-C++ 引擎。按用户要求，本地不运行构建或测试，GitHub Actions 负责验证依赖解析、编译、测试与 APK 打包。相机硬件行为未实测。
+
+## 0.2.4
+
+普通主分支构建和发布工作流统一使用上传的 iqonli-1 Secrets，构建后用 apksigner 验证 APK 签名。PR 不使用签名密钥。未本地构建，交由 GitHub Actions 验证。

@@ -4,6 +4,18 @@
 
 许可证：**GPL-3.0-only**。上游提交及来源见 [NOTICE.md](NOTICE.md)。
 
+## 0.2.4 更新
+
+向 main/master 推送或手动运行 Build APK，会读取 ABILI_KEYSTORE_BASE64、ABILI_STORE_PASSWORD、ABILI_KEY_ALIAS、ABILI_KEY_PASSWORD，使用上传的 iqonli-1 签名库构建 Release APK。下载附件 aBiliAuth-iqonli-1。PR 仅检查调试构建，不使用发布密钥。Signed Release 使用同一份签名。
+
+本更新包同时包含 0.2.0—0.2.3 全部功能和修复。
+
+## 0.2.3 更新
+
+内置 Binary Eye 源码改造的扫码器：CameraX 相机、ZXing-C++ 识别、补光、缩放。实时扫码和图片识别使用同一原生识别引擎，不需要安装 Binary Eye。授权和迁移协议不变。源码来源与许可证见 NOTICE.md 和 third_party/binaryeye。
+
+GitHub 构建从 JitPack 获取 Binary Eye 同款 ZXing-C++ Android 包。
+
 ## 0.2.2 更新
 
 账号数据页提供“导出所有凭据”和“恢复所有凭据”。导出为明文 JSON，包含全部账号、当前 WEB Cookie、历史 WEB 会话及刷新材料、全部平台 APP Token、备注、排序和用途配置。通过系统文件选择器保存到 Download 等公共目录，卸载重装后选择原文件恢复，不依赖旧安装的 Keystore，也不需要先登录账号。
@@ -60,8 +72,8 @@ git push -u origin main
 
 `.github/workflows` 必须一起上传。
 
-打开仓库 Actions，运行 **Build APK**。完成后下载 `aBiliAuth-debug` 附件，解压安装 APK。
-首次构建不需要 Secrets。Debug 构建使用构建机的调试签名；长期更新安装使用下方固定发布签名。
+打开仓库 Actions，运行 **Build APK**。完成后下载 `aBiliAuth-iqonli-1` 附件，解压安装 APK。
+主分支构建需要下方四项签名 Secrets。
 
 ## 本地构建
 
@@ -92,7 +104,7 @@ base64 -w 0 release.jks
 | ABILI_KEY_ALIAS | abiliauth |
 | ABILI_KEY_PASSWORD | 密钥密码 |
 
-运行 **Signed Release**，或推送 `v0.1.0` 标签。APK 在工作流附件 `aBiliAuth-release` 中。
+运行 **Signed Release**，或推送 `v0.1.0` 标签。APK 在工作流附件 `aBiliAuth-iqonli-1` 中。
 工作流只生成附件，不自动发布 GitHub Release。
 
 ## 登录与导入

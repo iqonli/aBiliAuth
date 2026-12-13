@@ -26,16 +26,43 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android SDK
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Build and test
+      - name: Check pull request
+        if: github.event_name == 'pull_request'
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
-      - name: Upload APK
+      - name: Restore iqonli-1 signing key
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ABILI_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ABILI_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ABILI_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ABILI_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" && test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD" || { echo 'Missing signing Secrets'; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/iqonli-1.jks"
+      - name: Build iqonli-1 signed APK
+        if: github.event_name != 'pull_request'
+        env:
+          ABILI_KEYSTORE: ${{ runner.temp }}/iqonli-1.jks
+          ABILI_STORE_PASSWORD: ${{ secrets.ABILI_STORE_PASSWORD }}
+          ABILI_KEY_ALIAS: ${{ secrets.ABILI_KEY_ALIAS }}
+          ABILI_KEY_PASSWORD: ${{ secrets.ABILI_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+      - name: Upload signed APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: aBiliAuth-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: aBiliAuth-iqonli-1
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/iqonli-1.jks"
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
