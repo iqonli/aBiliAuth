@@ -38,7 +38,7 @@ AccountDataActivity without a mid opens backups. With a mid it opens account inf
 QrAuthorizationActivity keeps the existing check/scene/confirm operation methods. Its confirmation dialog uses the prepared request; the service's account revision binding remains intact. Account selection is restored before choosing a default credential after repository load.
 
 
-## Frontend 0.4.5
+## Frontend 0.4.6
 
 AccountDataActivity now owns the UID row and account-level actions, including adding credentials; the account-detail toolbar has no right-side actions. WEB session labels are derived from `capturedAt` order while repository indices remain the operation keys. Cookie validation and import still call the existing validators and repository methods.
 

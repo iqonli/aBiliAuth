@@ -13,11 +13,11 @@ gh auth login
 
 ## 2. 应用更新包并提交
 
-将 `aBiliAuth-0.4.5-update.zip` 放入手机 Download 目录。首次运行会自动克隆仓库：
+将 `aBiliAuth-0.4.6-update.zip` 放入手机 Download 目录。首次运行会自动克隆仓库：
 
 ```bash
 bash ~/aBiliAuth-update/scripts/termux-submit.sh \
-  ~/storage/downloads/aBiliAuth-0.4.5-update.zip \
+  ~/storage/downloads/aBiliAuth-0.4.6-update.zip \
   ~/aBiliAuth
 ```
 
@@ -25,9 +25,9 @@ bash ~/aBiliAuth-update/scripts/termux-submit.sh \
 
 ```bash
 mkdir -p ~/aBiliAuth-update
-unzip -o ~/storage/downloads/aBiliAuth-0.4.5-update.zip -d ~/aBiliAuth-update
+unzip -o ~/storage/downloads/aBiliAuth-0.4.6-update.zip -d ~/aBiliAuth-update
 bash ~/aBiliAuth-update/scripts/termux-submit.sh \
-  ~/storage/downloads/aBiliAuth-0.4.5-update.zip \
+  ~/storage/downloads/aBiliAuth-0.4.6-update.zip \
   ~/aBiliAuth
 ```
 

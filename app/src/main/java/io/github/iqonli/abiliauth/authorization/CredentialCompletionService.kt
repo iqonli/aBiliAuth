@@ -4,7 +4,7 @@ package io.github.iqonli.abiliauth.authorization
 import android.content.Context
 import io.github.iqonli.abiliauth.data.AppCredential
 import io.github.iqonli.abiliauth.data.BiliAccount
-import io.github.iqonli.abiliauth.login.LoginCandidate
+import io.github.iqonli.abiliauth.data.LoginCandidate
 import io.github.iqonli.abiliauth.login.LoginEngine
 import io.github.iqonli.abiliauth.login.PiliPlusLoginIdentityStore
 import io.github.iqonli.abiliauth.login.QrTicket

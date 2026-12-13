@@ -4,7 +4,7 @@
 
 许可证：GPL-3.0-only。上游仓库、固定提交、适配文件及许可证见 [NOTICE.md](NOTICE.md)。
 
-## 0.4.5 凭据补全与账号页整理
+## 0.4.6 凭据补全与账号页整理
 
 - 账号详情页改为“账号信息 / HD Token / TV Token / WEB Cookie”四个页签。
 - 原“添加凭据”入口改为“获取更多凭据”，展示已有凭据和缺失凭据，支持多选。
@@ -15,7 +15,7 @@
 - 从账号详情发起的登录和导入绑定当前 UID，避免误将其他账号合并或新增。
 - Termux 提交脚本推送后直接结束，不等待 Actions，也不下载构建产物。
 
-本轮增加 WEB/TV 凭据补全调用组织。协议参考 PiliPlus #2933 的 APP 凭据授权实现；没有复制 Flutter 源码。登录和授权结果尚需 GitHub Actions 与真机验证。
+本轮增加 WEB/TV 凭据补全调用组织。协议参考 PiliPlus #2933 的 APP 凭据授权实现；没有复制 Flutter 源码。0.4.6 修正 CredentialCompletionService 对 LoginCandidate 的包导入，LoginCandidate 实际定义于 data 包；此前 AccountDataActivity 中 apps、it 和 credential.copy 的解析错误由该返回类型无法解析连带引起。该修复尚需 GitHub Actions 编译验证。
 
 ## 功能
 

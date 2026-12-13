@@ -1,8 +1,8 @@
 # 验证范围
 
-## 0.4.5 凭据补全与账号页整理
+## 0.4.6 凭据补全与账号页整理
 
-按要求未在本地运行构建或测试，也未触发 GitHub Actions。已进行源码静态核对和 ZIP 完整性检查，不将其描述为编译或真机通过。
+0.4.6 针对上一轮 GitHub Actions 编译日志修正了 CredentialCompletionService 的 LoginCandidate 导入路径：该类型定义在 io.github.iqonli.abiliauth.data，而不是 login。AccountDataActivity 的 candidate.apps、lambda it 和 AppCredential.copy 报错是返回类型无法解析后的级联错误；Activity 已通过 data.* 导入该类型。当前执行环境未配置 Android SDK，未在本地运行 Gradle 构建或测试，也未触发 GitHub Actions；已完成源码符号核对、脚本语法检查和 ZIP 完整性检查，不能将其描述为编译或真机通过。
 
 修改范围：
 - 账号详情页四个页签：账号信息、HD Token、TV Token、WEB Cookie。
@@ -12,6 +12,12 @@
 - 登录方式按指定优先级排序并显示凭据说明。
 - 从账号详情启动的登录和导入绑定现有 UID。
 - Termux 脚本提交推送后立即结束，不等待或下载构建产物。
+
+## 0.4.6 编译修复
+
+- `CredentialCompletionService.kt` 将 `LoginCandidate` 导入改为 `io.github.iqonli.abiliauth.data.LoginCandidate`。
+- `LoginCandidate.apps` 的元素类型为 `AppCredential`，因此 Activity 中对 `platform` 的访问和 `copy(state = ...)` 在类型恢复后可正常解析。
+- 版本号更新为 0.4.6 / versionCode 14。
 
 ## 协议边界
 

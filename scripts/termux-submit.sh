@@ -41,7 +41,7 @@ if git diff --cached --quiet; then
   exit 0
 fi
 
-git commit -m "Add credential completion and reorganize account UI"
+git commit -m "Fix credential completion Kotlin import"
 git push origin HEAD
 
 echo "提交并推送完成。GitHub Actions 将按仓库配置自动运行；脚本到此结束，不等待或下载构建产物。"
