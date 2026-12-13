@@ -33,3 +33,7 @@
 ## 0.2.1
 
 按用户要求合并扫码授权、QQ 外部拉起和多凭据保留。本次修改 BrowserActivity 的 URL 分发及弹窗处理、AccountRepository 保存合并策略；登录、极验、密码风控协议保持基线。新增授权服务来自已固定的 BiliPai 源码，具体来源见 NOTICE.md。构建与测试仍交给 GitHub Actions。
+
+## 0.2.2
+
+修复 Compose 作用域内 run 函数名称冲突，以及 LoginCandidate 误插入字段导致的位置参数不兼容。增加完整多凭据、WEB 历史和空安装恢复用例。未本地构建，提交 GitHub Actions 执行。

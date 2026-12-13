@@ -6,7 +6,7 @@ import android.webkit.WebView
 import io.github.iqonli.abiliauth.data.*
 
 class AuthApplication : Application() {
-    val accounts by lazy { AccountRepository(EncryptedAccountFile(this)) }
+    val accounts by lazy { AccountRepository(PlainAccountFile(this)) }
     override fun onCreate() {
         super.onCreate()
         val process = getProcessName()

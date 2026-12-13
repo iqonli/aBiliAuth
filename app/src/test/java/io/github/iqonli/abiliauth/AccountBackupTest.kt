@@ -64,4 +64,19 @@ class AccountBackupTest {
         val text=BackupCodec.json.encodeToString(PublicAccount.serializer(),PublicAccount(1,"name","alias","face","note"))
         assertFalse(text.contains("cookies"));assertFalse(text.contains("accessToken"));assertFalse(text.contains("refreshToken"))
     }
+    @Test fun allCredentialsRestoreIntoFreshInstallation()=runBlocking {
+        val original=BiliAccount(10,cookies=listOf(CookieRecord("SESSDATA","current")),
+            appCredentials=listOf(AppCredential("tv","one","r1"),AppCredential("tv","two","r2")),
+            webSessions=listOf(WebSession(listOf(CookieRecord("SESSDATA","previous")),"web-refresh","WEB")),
+            webRefreshToken="current-refresh")
+        val backup=BackupCodec.decode(BackupCodec.encode(AccountState(accounts=listOf(original),activeMid=10)))
+        val repo=AccountRepository(Disk());repo.load();repo.restore(backup,ImportConflict.OVERWRITE,true)
+        val restored=repo.state.value.accounts.single()
+        assertEquals(original.cookies,restored.cookies)
+        assertEquals(original.webSessions,restored.webSessions)
+        assertEquals(original.webRefreshToken,restored.webRefreshToken)
+        assertEquals(listOf("one","two"),restored.appCredentials.map {it.accessToken})
+        assertEquals(listOf("r1","r2"),restored.appCredentials.map {it.refreshToken})
+        assertEquals(10L,repo.state.value.activeMid)
+    }
 }

@@ -33,7 +33,7 @@ class QrAuthorizationActivity: ComponentActivity() {
     private var prepared by mutableStateOf<PreparedQrAuthorization?>(null)
     private var service: OfficialQrAuthorizationService?=null
     private val scanner=registerForActivityResult(ScanContract()) {r ->r.contents?.let {prepare(it)}}
-    private val image=registerForActivityResult(ActivityResultContracts.GetContent()) {uri ->if(uri!=null) run {
+    private val image=registerForActivityResult(ActivityResultContracts.GetContent()) {uri ->if(uri!=null) launchOperation {
         val options=BitmapFactory.Options().apply {inJustDecodeBounds=true}
         contentResolver.openInputStream(uri)!!.use {BitmapFactory.decodeStream(it,null,options)}
         options.inSampleSize=(maxOf(options.outWidth,options.outHeight)/1600).coerceAtLeast(1);options.inJustDecodeBounds=false
@@ -44,7 +44,7 @@ class QrAuthorizationActivity: ComponentActivity() {
             prepareInternal(raw)
         } finally {bitmap.recycle()}
     }}
-    private fun run(block: suspend ()->Unit) {
+    private fun launchOperation(block: suspend ()->Unit) {
         if(busy) return
         busy=true;message=""
         lifecycleScope.launch {
@@ -54,7 +54,7 @@ class QrAuthorizationActivity: ComponentActivity() {
             finally {busy=false}
         }
     }
-    private fun prepare(raw: String)=run {prepareInternal(raw)}
+    private fun prepare(raw: String)=launchOperation {prepareInternal(raw)}
     private suspend fun prepareInternal(raw: String) {
         prepared=null
         val qr=parseBilibiliLoginQr(raw) ?: throw IllegalArgumentException("不是 B 站登录二维码")
@@ -80,7 +80,7 @@ class QrAuthorizationActivity: ComponentActivity() {
         setContent {AuthTheme {
             val state by repo.state.collectAsState()
             var raw by remember {mutableStateOf("")}
-            LaunchedEffect(Unit) {run {repo.load()}}
+            LaunchedEffect(Unit) {launchOperation {repo.load()}}
             Scaffold(modifier=Modifier.systemBarsPadding().imePadding(),topBar={TopAppBar(title={Text("扫码授权")},navigationIcon={TextButton(onClick={finish()}){Text("返回",color=MaterialTheme.colors.onPrimary)}})}) {padding ->
                 Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -104,7 +104,7 @@ class QrAuthorizationActivity: ComponentActivity() {
                         Text("${p.accountName} UID ${p.mid}",style=MaterialTheme.typography.h6)
                         Text("授权 ${p.qr.type.localizedLabel()} 登录")
                         p.location?.let {Text(it)}
-                        Button(onClick={run {service!!.confirm(p);prepared=null;message="授权成功"}},enabled=!busy){Text("确认授权")}
+                        Button(onClick={launchOperation {service!!.confirm(p);prepared=null;message="授权成功"}},enabled=!busy){Text("确认授权")}
                         TextButton(onClick={prepared=null},enabled=!busy){Text("取消")}
                     }
                 }

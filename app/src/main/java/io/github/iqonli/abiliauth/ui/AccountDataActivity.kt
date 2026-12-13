@@ -155,8 +155,11 @@ class AccountDataActivity: ComponentActivity() {
                                 }
                             }
                         } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                            if(state.accounts.isNotEmpty()) ExportButtons(BackupCodec.encode(state))
-                            Row {OutlinedButton(onClick={openFile.launch(arrayOf("application/json","text/*"))},enabled=!busy){Text("恢复文件")};TextButton(onClick={importText=""},enabled=!busy){Text("粘贴备份")}}
+                            if(state.accounts.isNotEmpty()) {
+                                Button(onClick={pendingOutput=BackupCodec.encode(state);saveFile.launch("aBiliAuth-all-credentials-${System.currentTimeMillis()}.json")},enabled=!busy) {Text("导出所有凭据")}
+                                ExportButtons(BackupCodec.encode(state))
+                            }
+                            Row {OutlinedButton(onClick={openFile.launch(arrayOf("application/json","text/*"))},enabled=!busy){Text("恢复所有凭据")};TextButton(onClick={importText=""},enabled=!busy){Text("粘贴备份")}}
                             state.accounts.forEach {account ->
                                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                                     Checkbox(account.mid in selected,{checked -> selected=if(checked) selected+account.mid else selected-account.mid})

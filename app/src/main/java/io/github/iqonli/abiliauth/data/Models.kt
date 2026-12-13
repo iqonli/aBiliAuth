@@ -45,6 +45,6 @@ data class AccountState(val version: Int = 1, val accounts: List<BiliAccount> = 
 
 data class LoginCandidate(val cookies: List<CookieRecord>, val apps: List<AppCredential> = emptyList(),
     val mid: Long? = null, val name: String = "", val face: String = "",
-    val webSessions: List<WebSession> = emptyList(), val webRefreshToken: String = "", val source: String = "") {
+    val webRefreshToken: String = "", val source: String = "") {
     override fun toString() = "LoginCandidate(mid=$mid, source=$source)"
 }
