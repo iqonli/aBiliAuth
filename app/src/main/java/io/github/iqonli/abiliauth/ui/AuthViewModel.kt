@@ -139,32 +139,41 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
         if(riskKey.isBlank() || code.isBlank()) { message("尚未获取验证码");return }
         retryable { store(engine.verifyRisk(r,riskKey,code),activate) }
     }
-    fun importText(raw: String,activate: Boolean,platform: String) = action {
-        val candidates=CredentialImport.parse(raw,platform)
-        // Validate the whole batch before storing any account.
-        val checked=candidates.map { validateAll(it) }
-        checked.forEach { enforceRequiredMid(it.mid) }
-        checked.forEachIndexed { index,a -> repository.save(a,activate && index==checked.lastIndex) }
-        mutable.update { it.copy(saved=true,notice="已导入 ${checked.size} 个账号") }
+    fun stageImport(raw: String,platform: String) {mutable.update {it.copy(pendingImport=raw,pendingImportPlatform=platform)}}
+    fun clearStagedImport() {mutable.update {it.copy(pendingImport="")}}
+    fun importText(raw: String,activate: Boolean,platform: String) = importBatch(raw,activate,platform,true)
+    private fun importBatch(raw: String,activate: Boolean,platform: String,verify: Boolean) = action {
+        val backup=runCatching {io.github.iqonli.abiliauth.data.BackupCodec.json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject}.getOrNull()
+        if(backup?.get("format")?.toString()=="\"abiliauth-account-backup\"") {
+            val decoded=io.github.iqonli.abiliauth.data.BackupCodec.decode(raw)
+            decoded.accounts.forEach {enforceRequiredMid(it.mid)}
+            repository.restore(decoded,io.github.iqonli.abiliauth.data.ImportConflict.KEEP_METADATA,false)
+            if(activate) decoded.accounts.lastOrNull()?.let {repository.activate(it.mid)}
+            mutable.update {it.copy(saved=true,notice="已恢复 ${decoded.accounts.size} 个账号")}
+            return@action
+        }
+        val failures=mutableListOf<String>();var count=0
+        CredentialImport.entries(raw,platform).forEachIndexed {index,result ->
+            try {
+                val c=result.getOrThrow()
+                val account=if(verify) validateAll(c) else {
+                    val mid=c.mid ?: throw LoginFailure("缺少 UID 或 DedeUserID")
+                    BiliAccount(mid,c.name,c.face,cookies=c.cookies,appCredentials=c.apps,webRefreshToken=c.webRefreshToken,source="手动保存",webState="未验证")
+                }
+                enforceRequiredMid(account.mid)
+                repository.save(account,activate)
+                count++
+            } catch(e: CancellationException) {throw e}
+            catch(e: Exception) {failures+="第 ${index+1} 项：${if(e is LoginFailure || (e is IllegalArgumentException && e !is kotlinx.serialization.SerializationException) || e is StorageException) e.message ?: "导入失败" else "导入失败"}"}
+        }
+        mutable.update {it.copy(saved=count>0,notice="已导入 $count 个，失败 ${failures.size} 个",error=failures.joinToString("\n"))}
     }
     fun capture(cookies: List<CookieRecord>,activate: Boolean) = action { store(LoginCandidate(cookies,source="网页登录"),activate) }
     fun manualApp(mid: String,token: String,refresh: String,platform: String,activate: Boolean) = action {
         if(token.isBlank()) throw LoginFailure("Token 为空")
         store(LoginCandidate(emptyList(),listOf(AppCredential(platform,token.trim(),refresh.trim())),mid.toLongOrNull(),source="APP 凭据导入"),activate)
     }
-    fun saveUnverified(raw: String,platform: String,activate: Boolean)=action {
-        val candidates=CredentialImport.parse(raw,platform)
-        val accounts=candidates.map {c ->
-            val mid=c.mid ?: c.cookies.find {it.name=="DedeUserID"}?.value?.toLongOrNull()
-                ?: throw LoginFailure("缺少 UID 或 DedeUserID")
-            require(mid>0) {"UID 无效"}
-            enforceRequiredMid(mid)
-            BiliAccount(mid,c.name,c.face,cookies=c.cookies,appCredentials=c.apps,webRefreshToken=c.webRefreshToken,source="手动保存",webState="未验证")
-        }
-        repository.restore(io.github.iqonli.abiliauth.data.AccountBackup(accounts=accounts),io.github.iqonli.abiliauth.data.ImportConflict.KEEP_METADATA,false)
-        if(activate) accounts.lastOrNull()?.let {repository.activate(it.mid)}
-        mutable.update {it.copy(saved=true,notice="已保存 ${accounts.size} 个账号")}
-    }
+    fun saveUnverified(raw: String,platform: String,activate: Boolean)=importBatch(raw,activate,platform,false)
     fun saveAppUnverified(mid: String,token: String,refresh: String,platform: String,activate: Boolean)=action {
         val uid=mid.toLongOrNull() ?: throw LoginFailure("缺少 UID")
         require(uid>0 && token.isNotBlank()) {"UID 或 Token 为空"}
@@ -181,5 +190,5 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
         if(c==null) mutable.update { it.copy(notice=r.progress) } else store(c,activate)
     }
 }
-data class UiState(val loaded: Boolean=false,val busy: Boolean=false,val error: String="",val notice: String="",val saved: Boolean=false,
+data class UiState(val pendingImport: String="",val pendingImportPlatform: String="android_hd",val loaded: Boolean=false,val busy: Boolean=false,val error: String="",val notice: String="",val saved: Boolean=false,
     val qrUrl: String="",val qrStatus: String="",val captcha: CaptchaNeeded?=null,val smsSent: Boolean=false,val riskPhone: String="",val transferText: String="")

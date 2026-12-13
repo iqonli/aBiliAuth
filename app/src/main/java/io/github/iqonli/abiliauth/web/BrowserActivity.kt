@@ -54,7 +54,14 @@ class BrowserActivity : ComponentActivity() {
     private var manualUa by mutableStateOf(false)
     private var ready by mutableStateOf(false)
     private var callback by mutableStateOf<String?>(null)
-    private var detectedCookies by mutableStateOf<List<CookieRecord>?>(null)
+    private var preview by mutableStateOf<List<CookieRecord>?>(null)
+    private var paste by mutableStateOf<String?>(null)
+    private var cookiePromptGeneration=0
+    private fun showCookiePreview(records: List<CookieRecord>) {
+        cookiePromptGeneration++
+        paste=null
+        preview=records
+    }
     private var detectionInProgress = false
     private var lastDetectionFingerprint = ""
 
@@ -73,18 +80,19 @@ class BrowserActivity : ComponentActivity() {
 
     private fun mobileUa() = WebSettings.getDefaultUserAgent(this)
 
+    private fun isBiliHost(url: String): Boolean {
+        val host=android.net.Uri.parse(url).host.orEmpty().lowercase()
+        return host=="bilibili.com" || host.endsWith(".bilibili.com")
+    }
+
     private fun ua(url: String): String {
         return if (manualUa) {
             if (desktop) DESKTOP_UA else mobileUa()
-        } else if (isQqHost(url)) {
-            mobileUa()
-        } else {
-            DESKTOP_UA
-        }
+        } else if(isBiliHost(url)) DESKTOP_UA else mobileUa()
     }
 
     private fun effectiveDesktop(url: String): Boolean {
-        return if (manualUa) desktop else !isQqHost(url)
+        return if(manualUa) desktop else isBiliHost(url)
     }
 
     private fun callbackPage(url: String): Boolean {
@@ -98,8 +106,43 @@ class BrowserActivity : ComponentActivity() {
         return qqHost && !prefs.getString("state", null).isNullOrBlank()
     }
 
+    private var nativeDialog: android.app.Dialog? = null
+    private fun openNative(onCapture: (List<CookieRecord>) -> Unit) {
+        val web=currentWeb() ?: return
+        nativeDialog?.dismiss()
+        val parent=web.parent as? android.view.ViewGroup ?: return
+        val index=parent.indexOfChild(web)
+        val params=web.layoutParams
+        parent.removeView(web)
+        val dialog=android.app.Dialog(this,android.R.style.Theme_Material_Light_NoActionBar)
+        val layout=android.widget.LinearLayout(this).apply {orientation=android.widget.LinearLayout.VERTICAL}
+        val toolbar=android.widget.LinearLayout(this)
+        fun button(label: String,action: () -> Unit) {
+            toolbar.addView(android.widget.Button(this).apply {text=label;setOnClickListener {action()}},android.widget.LinearLayout.LayoutParams(0,android.view.ViewGroup.LayoutParams.WRAP_CONTENT,1f))
+        }
+        button("返回界面") {dialog.dismiss()}
+        button("返回网页") {if(web.canGoBack()) web.goBack()}
+        button("刷新") {web.reload()}
+        layout.addView(toolbar)
+        layout.addView(web,android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
+        layout.addView(android.widget.Button(this).apply {text="读取 Cookie";setOnClickListener {
+            val records=capture();dialog.dismiss()
+            if(records.isEmpty()) message="未读取到 Cookie" else onCapture(records)
+        }})
+        dialog.setContentView(layout)
+        dialog.setOnDismissListener {
+            (web.parent as? android.view.ViewGroup)?.removeView(web)
+            if(!isFinishing && !isDestroyed) parent.addView(web,index.coerceAtMost(parent.childCount),params)
+            nativeDialog=null
+        }
+        nativeDialog=dialog;dialog.show()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun configure(web: WebView) {
+        web.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+        web.setBackgroundColor(android.graphics.Color.WHITE)
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -112,6 +155,7 @@ class BrowserActivity : ComponentActivity() {
             displayZoomControls = false
             allowFileAccess = false
             allowContentAccess = false
+            if(android.os.Build.VERSION.SDK_INT >= 29) forceDark = WebSettings.FORCE_DARK_OFF
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -142,7 +186,7 @@ class BrowserActivity : ComponentActivity() {
 
             override fun onPageFinished(v: WebView, url: String) {
                 CookieManager.getInstance().flush()
-                if (QqPageAssist.accepts(url)) v.evaluateJavascript(QqPageAssist.reveal, null)
+                // Page CSS is left untouched; QQ assist remains an explicit action.
                 val host = android.net.Uri.parse(url).host.orEmpty()
                 if (host == "bilibili.com" || host.endsWith(".bilibili.com")) {
                     detectUsableCookies()
@@ -161,6 +205,7 @@ class BrowserActivity : ComponentActivity() {
                 result: android.os.Message
             ): Boolean {
                 popup?.destroy()
+                nativeDialog?.dismiss()
                 val child = WebView(this@BrowserActivity)
                 configure(child)
                 popup = child
@@ -219,13 +264,14 @@ class BrowserActivity : ComponentActivity() {
     }
 
     private fun detectUsableCookies() {
-        if (detectionInProgress) return
+        if (detectionInProgress || preview!=null || paste!=null || nativeDialog!=null) return
         val records = capture()
         if (records.none { it.name == "SESSDATA" }) return
         val fingerprint = records.hashCode().toString()
         if (fingerprint == lastDetectionFingerprint) return
         lastDetectionFingerprint = fingerprint
         detectionInProgress = true
+        val generation=cookiePromptGeneration
         lifecycleScope.launch {
             val usable = withContext(Dispatchers.IO) {
                 runCatching {
@@ -233,7 +279,7 @@ class BrowserActivity : ComponentActivity() {
                 }.isSuccess
             }
             detectionInProgress = false
-            if (usable && !isFinishing) detectedCookies = records
+            if (usable && !isFinishing && generation==cookiePromptGeneration && preview==null && paste==null && nativeDialog==null) showCookiePreview(records)
         }
     }
 
@@ -301,8 +347,6 @@ class BrowserActivity : ComponentActivity() {
         callback = intent.getStringExtra("oauth_return")
         setContent {
             AuthTheme {
-                var preview by remember { mutableStateOf<List<CookieRecord>?>(null) }
-                var paste by remember { mutableStateOf<String?>(null) }
                 val snackbar = remember { SnackbarHostState() }
                 val keyboard = LocalSoftwareKeyboardController.current
                 val dialogMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.55f
@@ -362,6 +406,7 @@ class BrowserActivity : ComponentActivity() {
                                 IconButton(onClick = { currentWeb()?.goBack() }) {
                                     Icon(Icons.Default.ArrowBack, "返回")
                                 }
+                                TextButton(onClick = { openNative {showCookiePreview(it)} },enabled=ready) {Text("原生显示")}
                                 IconButton(onClick = { currentWeb()?.reload() }) {
                                     Icon(Icons.Default.Refresh, "刷新")
                                 }
@@ -423,7 +468,7 @@ class BrowserActivity : ComponentActivity() {
                                                 clearCache(true)
                                                 prefs.edit().clear().putLong("started", System.currentTimeMillis()).apply()
                                                 ready = true
-                                                settings.userAgentString = DESKTOP_UA
+                                                settings.userAgentString = ua("https://www.bilibili.com/")
                                                 loadUrl("https://www.bilibili.com/")
                                             }
                                         }
@@ -451,7 +496,7 @@ class BrowserActivity : ComponentActivity() {
                                     }) { Text("QQ 授权") }
                                 }
                                 if (callbackPasteAvailable) {
-                                    TextButton(onClick = { paste = "" }) { Text("粘贴回调链接") }
+                                    TextButton(onClick = { preview=null;cookiePromptGeneration++;paste = "" }) { Text("粘贴回调链接") }
                                 }
                             }
                         }
@@ -460,7 +505,7 @@ class BrowserActivity : ComponentActivity() {
                             onClick = {
                                 val records = capture()
                                 if (records.isEmpty()) message = "未读取到 Cookie"
-                                else preview = records
+                                else showCookiePreview(records)
                             },
                             enabled = ready,
                             modifier = Modifier.fillMaxWidth().padding(16.dp)
@@ -468,22 +513,6 @@ class BrowserActivity : ComponentActivity() {
                             Text("读取 Cookie")
                         }
                     }
-                }
-
-                detectedCookies?.let { records ->
-                    AppDialog(
-                        onDismissRequest = { detectedCookies = null },
-                        title = { Text("已检测到可用 Cookie") },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                preview = records
-                                detectedCookies = null
-                            }) { Text("读取") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { detectedCookies = null }) { Text("取消") }
-                        }
-                    )
                 }
 
                 paste?.let { text ->
@@ -538,6 +567,7 @@ class BrowserActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        nativeDialog?.dismiss()
         popup?.destroy()
         popup = null
         view?.destroy()

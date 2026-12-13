@@ -64,3 +64,5 @@ Android applicationId changes from io.github.iqonli.abiliauth to com.iqonli.abil
 
 
 0.4.6: fixes the Kotlin package import for the aBiliAuth LoginCandidate model in CredentialCompletionService. No third-party code, protocol behavior, or assets changed in this patch.
+
+0.4.8: UID-map import normalization, per-entry import UI, native WebView display fallback, R8/resource shrinking and ABI packaging are aBiliAuth changes. Existing upstream licenses and protocol attribution remain applicable.

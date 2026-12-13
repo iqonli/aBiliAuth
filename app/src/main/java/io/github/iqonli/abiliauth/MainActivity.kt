@@ -52,7 +52,7 @@ class MainActivity: ComponentActivity() {
             try { val text=withContext(Dispatchers.IO) { contentResolver.openInputStream(uri)!!.use { input ->
                 val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192)
                 while(true) { val count=input.read(buffer);if(count<0) break;require(out.size()+count<=2_000_000);out.write(buffer,0,count) };out.toByteArray().decodeToString()
-            } };vm.importText(text,activate,importPlatform) } catch(_: Exception) { vm.message("文件读取失败") }
+            } };vm.stageImport(text,importPlatform) } catch(_: Exception) { vm.message("文件读取失败") }
         }
     }
     private val qrImage=registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->

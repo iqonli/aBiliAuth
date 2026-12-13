@@ -43,4 +43,19 @@ class CookiesAndImportTest {
         assertEquals("a%20b%2Bc%3D",AppSignUtils.percentEncode("a b+c="))
         assertEquals(32,signed.getValue("sign").length)
     }
+    @Test fun uidMapAndSnakeCaseAliasesAreRecognized() {
+        val c=CredentialImport.parse("""{"123":{"cookies":{"DedeUserID":"123","SESSDATA":"dummy"},"access_token":"dummy-token","refresh_token":"dummy-refresh","platform":"tv","type":[3],"unknown":{"ignored":true}}}""").single()
+        assertEquals(123L,c.mid);assertEquals("tv",c.apps.single().platform);assertEquals("dummy-refresh",c.apps.single().refreshToken)
+    }
+    @Test fun mismatchingUidDoesNotPoisonOtherEntries() {
+        val entries=CredentialImport.entries("""{"1":{"cookies":{"DedeUserID":"2","SESSDATA":"dummy"}},"3":{"cookies":{"DedeUserID":"3","SESSDATA":"dummy"}}}""")
+        assertTrue(entries[0].isFailure);assertEquals(3L,entries[1].getOrThrow().mid)
+    }
+    @Test fun standaloneCookieArrayIsRecognized() {
+        assertEquals("dummy",CredentialImport.parse("""[{"name":"SESSDATA","value":"dummy"}]""").single().cookies.single().value)
+    }
+    @Test fun tokenOnlyImportDoesNotInventCookies() {
+        val c=CredentialImport.parse("""{"mid":1,"access_token":"dummy","extra":{"ignored":true}}""").single()
+        assertTrue(c.cookies.isEmpty());assertEquals(1L,c.mid)
+    }
 }
