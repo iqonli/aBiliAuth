@@ -101,7 +101,7 @@ class QrAuthorizationActivity: ComponentActivity() {
                 val text = message
                 if (text.isNotBlank()) {
                     val pending = launch { snackbar.showSnackbar(text, duration = SnackbarDuration.Indefinite) }
-                    delay(1500)
+                    delay(3000)
                     snackbar.currentSnackbarData?.dismiss()
                     pending.cancel()
                     message = ""

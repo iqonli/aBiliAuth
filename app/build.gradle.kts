@@ -11,8 +11,8 @@ android {
         applicationId = "com.iqonli.abiliauth"
         minSdk = 28
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.4.8"
+        versionCode = 18
+        versionName = "0.4.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

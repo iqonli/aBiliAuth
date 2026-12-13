@@ -80,6 +80,17 @@ class BrowserActivity : ComponentActivity() {
 
     private fun mobileUa() = WebSettings.getDefaultUserAgent(this)
 
+    private var renderingHintShown=false
+    private var renderingHintPending by mutableStateOf(false)
+    private var renderingHintDialog: android.app.AlertDialog?=null
+    private fun checkRenderingHint(url: String) {
+        val uri=android.net.Uri.parse(url)
+        if(!renderingHintShown && uri.scheme in listOf("http","https") && !uri.host.isNullOrBlank() && !isBiliHost(url)) {
+            renderingHintShown=true
+            renderingHintPending=true
+        }
+    }
+
     private fun isBiliHost(url: String): Boolean {
         val host=android.net.Uri.parse(url).host.orEmpty().lowercase()
         return host=="bilibili.com" || host.endsWith(".bilibili.com")
@@ -178,6 +189,7 @@ class BrowserActivity : ComponentActivity() {
             }
 
             override fun onPageStarted(v: WebView, url: String, icon: android.graphics.Bitmap?) {
+                checkRenderingHint(url)
                 track(url)
                 addressInput = url
                 qqPage = QqPageAssist.accepts(url)
@@ -264,7 +276,7 @@ class BrowserActivity : ComponentActivity() {
     }
 
     private fun detectUsableCookies() {
-        if (detectionInProgress || preview!=null || paste!=null || nativeDialog!=null) return
+        if (detectionInProgress || preview!=null || paste!=null || nativeDialog!=null || renderingHintPending || renderingHintDialog!=null) return
         val records = capture()
         if (records.none { it.name == "SESSDATA" }) return
         val fingerprint = records.hashCode().toString()
@@ -279,7 +291,7 @@ class BrowserActivity : ComponentActivity() {
                 }.isSuccess
             }
             detectionInProgress = false
-            if (usable && !isFinishing && generation==cookiePromptGeneration && preview==null && paste==null && nativeDialog==null) showCookiePreview(records)
+            if (usable && !isFinishing && generation==cookiePromptGeneration && preview==null && paste==null && nativeDialog==null && !renderingHintPending && renderingHintDialog==null) showCookiePreview(records)
         }
     }
 
@@ -344,12 +356,26 @@ class BrowserActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        renderingHintShown=savedInstanceState?.getBoolean("rendering_hint_shown") ?: false
+        renderingHintPending=savedInstanceState?.getBoolean("rendering_hint_pending") ?: false
         callback = intent.getStringExtra("oauth_return")
         setContent {
             AuthTheme {
                 val snackbar = remember { SnackbarHostState() }
                 val keyboard = LocalSoftwareKeyboardController.current
                 val dialogMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.55f
+
+                LaunchedEffect(renderingHintPending,preview,paste) {
+                    if(renderingHintPending && preview==null && paste==null && renderingHintDialog==null) {
+                        renderingHintDialog=android.app.AlertDialog.Builder(this@BrowserActivity)
+                            .setMessage("如果遇到网页显示异常，使用顶栏的“原生显示”。")
+                            .setPositiveButton("确定") {_,_ ->}
+                            .create().also {dialog ->
+                                dialog.setOnDismissListener {renderingHintDialog=null;renderingHintPending=false}
+                                dialog.show()
+                            }
+                    }
+                }
 
                 BackHandler {
                     val current = currentWeb()
@@ -366,7 +392,7 @@ class BrowserActivity : ComponentActivity() {
                         val pending = launch {
                             snackbar.showSnackbar(text, duration = SnackbarDuration.Indefinite)
                         }
-                        delay(1500)
+                        delay(3000)
                         snackbar.currentSnackbarData?.dismiss()
                         pending.cancel()
                         message = ""
@@ -566,7 +592,14 @@ class BrowserActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("rendering_hint_shown",renderingHintShown)
+        outState.putBoolean("rendering_hint_pending",renderingHintPending)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
+        renderingHintDialog?.dismiss()
         nativeDialog?.dismiss()
         popup?.destroy()
         popup = null

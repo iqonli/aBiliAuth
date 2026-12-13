@@ -93,7 +93,7 @@ fun AuthApp(
         }
         if (message.isNotBlank()) {
             val pending = launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite) }
-            kotlinx.coroutines.delay(1500)
+            kotlinx.coroutines.delay(3000)
             snackbar.currentSnackbarData?.dismiss()
             pending.cancel()
         }

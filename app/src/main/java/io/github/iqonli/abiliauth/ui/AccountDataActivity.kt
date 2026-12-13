@@ -187,7 +187,7 @@ class AccountDataActivity: ComponentActivity() {
                 val message = status
                 if (message.isNotBlank()) {
                     val pending = launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite) }
-                    delay(1500)
+                    delay(3000)
                     snackbar.currentSnackbarData?.dismiss()
                     pending.cancel()
                     status = ""
