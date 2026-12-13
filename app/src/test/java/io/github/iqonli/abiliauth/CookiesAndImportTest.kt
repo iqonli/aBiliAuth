@@ -14,7 +14,7 @@ class CookiesAndImportTest {
         val records=listOf(CookieRecord("root","a"),CookieRecord("path","b",path="/x"),CookieRecord("old","c",expiresAt=1),CookieRecord("foreign","d",domain="example.com"))
         assertEquals("path=b; root=a",cookieHeader(records,"https://api.bilibili.com/x/test".toHttpUrl()))
         assertEquals("root=a",cookieHeader(records,"https://api.bilibili.com/xyz".toHttpUrl()))
-        assertEquals("",cookieHeader(records,"https://bilibili.com.example.com/x".toHttpUrl()))
+        assertEquals("foreign=d",cookieHeader(records,"https://bilibili.com.example.com/x".toHttpUrl()))
     }
     @Test fun sameNameCookiesDoNotCollapseAcrossDomains() {
         val merged=mergeCookies(listOf(CookieRecord("x","a",domain="api.bilibili.com")),listOf(CookieRecord("x","b",domain="passport.bilibili.com")))
