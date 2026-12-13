@@ -64,17 +64,38 @@ class AccountBackupTest {
         val text=BackupCodec.json.encodeToString(PublicAccount.serializer(),PublicAccount(1,"name","alias","face","note"))
         assertFalse(text.contains("cookies"));assertFalse(text.contains("accessToken"));assertFalse(text.contains("refreshToken"))
     }
+
+    @Test fun restoringLegacyBackupMigratesWebSessionAliasesByCreationTime()=runBlocking {
+        val legacy=AccountBackup(accounts=listOf(BiliAccount(10,
+            cookies=listOf(CookieRecord("SESSDATA","current")),
+            webSessions=listOf(
+                WebSession(listOf(CookieRecord("SESSDATA","later")),capturedAt=30),
+                WebSession(listOf(CookieRecord("SESSDATA","earlier")),capturedAt=10)
+            )
+        )))
+        val repo=AccountRepository(Disk());repo.load()
+        repo.restore(legacy,ImportConflict.OVERWRITE,false)
+
+        val restored=repo.state.value.accounts.single()
+        assertEquals(listOf("会话2","会话1"),restored.webSessions.map {it.alias})
+        assertEquals("会话3",restored.webSessionAlias)
+    }
+
     @Test fun allCredentialsRestoreIntoFreshInstallation()=runBlocking {
+        // Model a repository-persisted account: active and archived WEB sessions
+        // already have stable names. Blank names are reserved for legacy migration.
         val original=BiliAccount(10,cookies=listOf(CookieRecord("SESSDATA","current")),
             appCredentials=listOf(AppCredential("tv","one","r1"),AppCredential("tv","two","r2")),
-            webSessions=listOf(WebSession(listOf(CookieRecord("SESSDATA","previous")),"web-refresh","WEB")),
-            webRefreshToken="current-refresh")
+            webSessions=listOf(WebSession(listOf(CookieRecord("SESSDATA","previous")),"web-refresh","WEB",capturedAt=100,alias="会话1")),
+            webRefreshToken="current-refresh",webSessionAlias="会话2",webCapturedAt=200)
         val backup=BackupCodec.decode(BackupCodec.encode(AccountState(accounts=listOf(original),activeMid=10)))
         val repo=AccountRepository(Disk());repo.load();repo.restore(backup,ImportConflict.OVERWRITE,true)
         val restored=repo.state.value.accounts.single()
         assertEquals(original.cookies,restored.cookies)
         assertEquals(original.webSessions,restored.webSessions)
         assertEquals(original.webRefreshToken,restored.webRefreshToken)
+        assertEquals(original.webSessionAlias,restored.webSessionAlias)
+        assertEquals(original.webCapturedAt,restored.webCapturedAt)
         assertEquals(listOf("one","two"),restored.appCredentials.map {it.accessToken})
         assertEquals(listOf("r1","r2"),restored.appCredentials.map {it.refreshToken})
         assertEquals(10L,repo.state.value.activeMid)
