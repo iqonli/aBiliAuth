@@ -21,10 +21,10 @@ object CredentialImport {
         return list.map { item ->
             val original=item as? JsonObject ?: throw LoginFailure("账号格式错误")
             val obj=original["session"] as? JsonObject ?: original
-            val cookies=when(val c=obj["cookies"]) {
+            val cookies: List<CookieRecord> = when(val c=obj["cookies"]) {
                 is JsonArray -> c.map { json.decodeFromJsonElement<CookieRecord>(it) }
                 is JsonObject -> c.map { CookieRecord(it.key,(it.value as? JsonPrimitive)?.content ?: throw LoginFailure("Cookie 格式错误")) }
-                null -> if(obj.str("sessData").isNotBlank()) buildList {
+                null -> if(obj.str("sessData").isNotBlank()) buildList<CookieRecord> {
                     add(CookieRecord("SESSDATA",obj.str("sessData")))
                     if(obj.str("csrf").isNotBlank()) add(CookieRecord("bili_jct",obj.str("csrf")))
                     if(obj.num("mid")>0) add(CookieRecord("DedeUserID",obj.str("mid")))

@@ -95,8 +95,8 @@ class LoginEngine(context: android.content.Context? = null) {
     suspend fun sms(phone: String,cid: Int,code: String,key: String): LoginCandidate {
         require(code.matches(Regex("[0-9]{4,8}"))) { "验证码格式错误" }
         val pub=api.get(PASSPORT+"x/passport-login/web/key").json().checked().str("key")
-        val p=buildAndroidSmsLoginParams(phone,cid,code.toInt(),key,identity.buvid,identity.deviceId,rsa(createPiliPlusRandomString(16),pub),AppSignUtils.getTimestamp())
-            + ("code" to code)
+        val p=buildAndroidSmsLoginParams(phone,cid,code.toInt(),key,identity.buvid,identity.deviceId,rsa(createPiliPlusRandomString(16),pub),AppSignUtils.getTimestamp()) +
+            ("code" to code)
         return loginResponse(api.post(PASSPORT+"x/passport-login/login/sms",signed(p),appHeaders()).json(),"短信登录")
     }
     suspend fun password(username: String,password: String): LoginCandidate {
