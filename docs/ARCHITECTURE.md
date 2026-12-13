@@ -11,7 +11,7 @@ Single Android application module. Kotlin and Material Design 2.
 | transfer | Pinned BiliPai RSA/AES encrypted QR reception |
 | authorization | Adapted BiliPai check/scene/confirm transaction and selected credential binding |
 | scanner | Binary Eye source adaptation, CameraX, native ZXing-C++ frame and image decode |
-| ui | MD2 account list, grouped add flow, shared login forms, WEB/APP/account tabs, field/JSON editor, dedicated backups |
+| ui | MD2 account list, grouped add flow, shared login forms, account/HD/TV/WEB tabs, field/JSON editor, dedicated backups |
 
 AccountRepository is the sole writer. LoginEngine never reads the active account. The homepage routes account list rows to AccountDataActivity; no second account detail implementation remains.
 
@@ -33,12 +33,12 @@ GitHub Actions checks compilation, unit tests, lint and signed packaging. Protoc
 
 AuthApp owns the account list, add chooser/form and About routes. Components.kt contains shared MD2 list rows, section labels and status messages; LoginForms.kt calls the original AuthViewModel entry points. AuthViewModel adds only a forwarding method for the existing repository.move operation.
 
-AccountDataActivity without a mid opens backups. With a mid it opens WEB, APP and account tabs. Its Add action starts MainActivity with add=true and a suggested mid; the isolated add instance finishes on save or leaving its chooser. UID is prefilled only for manual APP import, and the repository still determines merge/new-account behavior by validated UID. Back from a form cancels the existing login task and returns to the chooser. Passwords, tokens and raw imports stay in memory, outside saved UI state.
+AccountDataActivity without a mid opens backups. With a mid it opens account info, HD Token, TV Token and WEB Cookie tabs. The credential-completion page can silently acquire WEB/TV credentials from an Android-family APP token and bili_jct, or open an existing login flow bound to the account UID. Back from a login form cancels the existing login task and returns to the chooser. Passwords, tokens and raw imports stay in memory, outside saved UI state.
 
 QrAuthorizationActivity keeps the existing check/scene/confirm operation methods. Its confirmation dialog uses the prepared request; the service's account revision binding remains intact. Account selection is restored before choosing a default credential after repository load.
 
 
-## Frontend 0.4.4
+## Frontend 0.4.5
 
 AccountDataActivity now owns the UID row and account-level actions, including adding credentials; the account-detail toolbar has no right-side actions. WEB session labels are derived from `capturedAt` order while repository indices remain the operation keys. Cookie validation and import still call the existing validators and repository methods.
 
@@ -48,3 +48,10 @@ The Android applicationId is `com.iqonli.abiliauth`; Kotlin namespace and source
 
 
 Long dialog content now shares a bounded, IME-aware scroll container. Cookie previews use a bounded lazy list so large cookie collections remain top-aligned and scroll predictably.
+
+
+Credential completion is isolated in `authorization/CredentialCompletionService.kt`. It generates a WEB or TV login request, signs the confirmation with the selected Android-family APP credential, then polls the target platform and validates the returned UID before repository merge. The service requires an existing Android-family access token and `bili_jct`; it does not require SESSDATA for APP authorization confirmation. It does not derive HD credentials from TV or WEB materials.
+
+`BiliAccount.webSessionAlias` and `webCapturedAt` identify the active WEB session. `WebSession.alias` and `capturedAt` identify archived sessions. The repository assigns a name when a session is first stored and carries that name through replacement and switching. Old records with blank names receive a one-time chronological migration. The backup JSON version remains 1 and the added fields have defaults.
+
+The account-detail UI has four tabs: account info, HD Token, TV Token and WEB Cookie. The "get more credentials" page displays existing and missing types and supports multi-select for currently satisfiable WEB/TV completion paths. Login flows launched from that page are bound to the existing UID.

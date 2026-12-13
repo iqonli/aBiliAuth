@@ -58,3 +58,6 @@ The account-detail navigation, cookie status controls, credential action layout,
 Android applicationId changes from io.github.iqonli.abiliauth to com.iqonli.abiliauth. The Kotlin namespace and source package remain io.github.iqonli.abiliauth. The account JSON and backup schemas remain unchanged. Android treats the new applicationId as a separate app; users can move data through the existing public JSON backup/restore flow.
 
 0.4.4: the account-detail toolbar action cluster was removed and its add-credential action moved into the account tab. Dialog scrolling and keyboard avoidance refinements are aBiliAuth Compose UI changes; long Cookie previews use a lazy list. No third-party code or assets were copied. Authentication, signing, authorization, persistence, backup schemas and the existing upstream adaptations remain unchanged.
+
+
+0.4.5: CredentialCompletionService is an aBiliAuth Kotlin implementation of WEB/TV APP-credential authorization request orchestration. Protocol research reference: https://github.com/bggRGjQaUbCoE/PiliPlus/issues/2933. No Flutter/Dart source or third-party implementation files were copied. Persistent WEB session names, account-detail tabs, credential completion UI and UID-bound add flow are aBiliAuth changes. Existing pinned upstream adaptations and third_party licenses are unchanged.

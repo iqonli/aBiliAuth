@@ -65,4 +65,61 @@ class MultiCredentialTest {
         assertEquals("电视",merged.appCredentials.single().alias)
         assertEquals("stable",merged.defaultAppCredentialId)
     }
+    @Test fun webSessionNamesAreAssignedOnceAndNeverRenumbered() = runBlocking {
+        val r = AccountRepository(Disk())
+        r.load()
+        r.save(BiliAccount(1, cookies = listOf(CookieRecord("SESSDATA", "one"))))
+        assertEquals("会话1", r.state.value.accounts.single().webSessionAlias)
+
+        r.save(BiliAccount(1, cookies = listOf(CookieRecord("SESSDATA", "two"))))
+        var a = r.state.value.accounts.single()
+        assertEquals("会话1", a.webSessions.single().alias)
+        assertEquals("会话2", a.webSessionAlias)
+
+        r.save(BiliAccount(1, cookies = listOf(CookieRecord("SESSDATA", "three"))))
+        a = r.state.value.accounts.single()
+        assertEquals(listOf("会话1", "会话2"), a.webSessions.map { it.alias })
+        assertEquals("会话3", a.webSessionAlias)
+
+        r.useWebSession(1, a.revision, 0)
+        a = r.state.value.accounts.single()
+        assertEquals("会话1", a.webSessionAlias)
+        assertTrue(a.webSessions.any { it.alias == "会话2" })
+        assertTrue(a.webSessions.any { it.alias == "会话3" })
+    }
+
+    @Test fun oldWebSessionNamesAreMigratedByCreationTimeOnce() = runBlocking {
+        val disk = Disk()
+        disk.state = AccountState(accounts = listOf(BiliAccount(
+            1,
+            cookies = listOf(CookieRecord("SESSDATA", "current")),
+            webSessions = listOf(
+                WebSession(listOf(CookieRecord("SESSDATA", "later")), capturedAt = 30),
+                WebSession(listOf(CookieRecord("SESSDATA", "earlier")), capturedAt = 10)
+            )
+        )))
+        val r = AccountRepository(disk)
+        r.load()
+        val a = r.state.value.accounts.single()
+        assertEquals("会话1", a.webSessions[1].alias)
+        assertEquals("会话2", a.webSessions[0].alias)
+        assertEquals("会话3", a.webSessionAlias)
+    }
+
+    @Test fun staleCredentialCompletionCannotOverwriteNewerAccountRevision() = runBlocking {
+        val r = AccountRepository(Disk())
+        r.load()
+        r.save(BiliAccount(1, appCredentials = listOf(AppCredential("android_hd", "source"))))
+        val originalRevision = r.state.value.accounts.single().revision
+        r.editCredentials(1, originalRevision, apps = listOf(AppCredential("android_hd", "updated")))
+        val result = runCatching {
+            r.save(
+                BiliAccount(1, appCredentials = listOf(AppCredential("tv", "new-tv"))),
+                expectedRevision = originalRevision
+            )
+        }
+        assertTrue(result.isFailure)
+        assertTrue(r.state.value.accounts.single().appCredentials.none { it.platform == "tv" })
+    }
+
 }

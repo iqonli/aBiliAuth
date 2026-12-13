@@ -1,31 +1,38 @@
 # 验证范围
 
-## 0.4.4 UI 调整
+## 0.4.5 凭据补全与账号页整理
 
-按要求未在本地运行构建或测试，也未触发 GitHub Actions。本轮在上传源码基础上补齐统一的对话框滚动容器、软键盘避让，并将 Cookie 预览列表改为受限高度的惰性列表；同时进行静态核对，不将其描述为编译或真机通过。
+按要求未在本地运行构建或测试，也未触发 GitHub Actions。已进行源码静态核对和 ZIP 完整性检查，不将其描述为编译或真机通过。
 
-修改范围包括账号详情操作入口、UID 位置、Cookie 状态和验证按钮、APP 操作按钮排列、历史会话编号、底部消息、Cookie JSON 导出弹窗、WebView 地址栏/UA/回调入口、自动 Cookie 检测提示及包名。
+修改范围：
+- 账号详情页四个页签：账号信息、HD Token、TV Token、WEB Cookie。
+- “获取更多凭据”页，显示当前已有凭据、可补全凭据，支持多选和备用登录入口。
+- HD 系列 APP Token + `bili_jct` 自动授权 WEB/TV，并在保存前验证 UID。
+- WEB 当前会话和历史会话名称持久化，旧数据只迁移一次。
+- 登录方式按指定优先级排序并显示凭据说明。
+- 从账号详情启动的登录和导入绑定现有 UID。
+- Termux 脚本提交推送后立即结束，不等待或下载构建产物。
 
-登录、验证码、风控、签名、扫码授权服务、存储和备份格式没有主动改写。Cookie 自动检测调用现有 `validateCandidate`；用户选择读取后仍经过原有保存验证。
+## 协议边界
+
+- 自动补全 WEB：生成 qrcode_key，执行 check、scene、confirm，再轮询 WEB Cookie。
+- 自动补全 TV：生成 auth_code，使用现有 Android 系列 APP Token 确认，再轮询 TV Token。
+- 授权前验证 APP Token 所属 UID，并检查 Cookie 中存在的 DedeUserID 是否匹配。
+- APP 授权确认不要求 SESSDATA；WEB 返回结果仍经过原 Cookie 验证。
+- HD Token 不能由现有 TV Token 或 WEB Cookie 自动生成；缺少 HD 时引导使用登录方式。
+- 本轮自动 WEB/TV 补全是基于上游公开实现说明组织的调用，尚未进行真机实测。接口参数、风控、授权成功率需由 GitHub Actions 和真实账号流程进一步确认。
 
 ## GitHub Actions
 
-提交后使用现有 Build APK 工作流执行测试、Release Lint、assembleRelease 和 `apksigner`。PR 使用原有调试构建路径。发布仍使用 `iqonli-1` 签名 Secrets。未生成新密钥。
+提交后由现有 Build APK 工作流执行测试、Release Lint、assembleRelease 和 `apksigner`。发布继续使用 `iqonli-1` 签名 Secrets。未生成新密钥。
 
 ## 设备验收
 
-- 320dp 宽、横屏、深浅主题、大字体、软键盘和对话框内部滚动及软键盘避让，尤其是大量 Cookie 的预览列表。
-- WEB Cookie 已登录状态显示“已登录”和同一行验证入口；其他状态显示“未登录，点击验证 Cookie”主按钮。
-- APP 凭据操作按钮保持一行，窄屏可横向滚动。
-- 历史 WEB 会话编号按 `capturedAt` 时间先后稳定分配。
-- 复制、保存、分享 Cookie JSON 后导出弹窗关闭。
-- WebView 地址可手动编辑和打开；UA 按钮状态与实际 UA 同步。
-- QQ 授权按钮、回调粘贴入口和 Android 链接设置按当前页面条件出现。
-- 粘贴/分享回调时保留原 WebView 与 CookieManager 会话。
-- Cookie 自动检测只弹出提示，取消不读取，读取进入现有预览和保存流程。
-- 包名变更后，从旧版导出公共 JSON，在新包名应用恢复账号及全部凭据。
+- 四个账号详情页签在 320dp、小屏、大字体、横屏和深浅主题下的排版。
+- 当前凭据与缺失凭据列表状态变化；自动获取成功后同 UID 合并。
+- HD → WEB、HD → TV 两条自动授权路径及服务端错误码。
+- 缺少 `bili_jct`、Token 失效、Cookie UID 不一致时的提示。
+- WEB 会话创建、替换、切换、删除和备份恢复后的名称不重新编号。
+- 账号详情发起不同登录方式时，返回 UID 不匹配应拒绝保存。
+- 密码、短信、HD/WEB/TV 扫码、网页登录、Cookie/APP 导入仍可正常工作。
 - GitHub Actions 确认编译、测试、Lint、签名验证及 APK 产物。
-
-## 既有协议范围
-
-本轮未改写 LoginEngine、CaptchaActivity、OfficialQrAuthorizationService、PassportApi、AppSignUtils 和 OAuthReturnPolicy 的认证请求序列。HD、TV、WEB 凭据之间的自动补齐仍不作为已实现功能。

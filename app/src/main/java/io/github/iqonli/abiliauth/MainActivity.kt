@@ -73,6 +73,7 @@ class MainActivity: ComponentActivity() {
         super.onCreate(savedInstanceState)
         activate=savedInstanceState?.getBoolean("activate") ?: false
         importPlatform=savedInstanceState?.getString("importPlatform") ?: "android_hd"
+        vm.requiredMid = intent.getLongExtra("mid", 0).takeIf { intent.getBooleanExtra("add", false) && it > 0 }
         // Remove abandoned browser captures, never retained as backups.
         cacheDir.listFiles()?.filter { it.name.startsWith("browser-") && System.currentTimeMillis()-it.lastModified()>3_600_000 }?.forEach { it.delete() }
         setContent { AuthTheme {
@@ -85,6 +86,7 @@ class MainActivity: ComponentActivity() {
                 image={ a -> activate=a;qrImage.launch("image/*") },
                 startAdding=intent.getBooleanExtra("add",false),
                 suggestedMid=intent.getLongExtra("mid",0).takeIf {it>0}?.toString().orEmpty(),
+                startMode=intent.getStringExtra("mode").orEmpty(),
                 closeAdd={finish()})
         } }
     }

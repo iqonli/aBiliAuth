@@ -31,7 +31,13 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
     private var smsPhone=""
     private var smsCid=86
     @Volatile var activateQr=false
+    @Volatile var requiredMid: Long? = null
     var receiver: TransferReceiver?=null; private set
+
+    private fun enforceRequiredMid(mid: Long) {
+        val expected = requiredMid ?: return
+        if (mid != expected) throw LoginFailure("UID 与当前账号不一致：$mid")
+    }
     init { load() }
     fun load() { action {
         repository.load();mutable.update { it.copy(loaded=true,error="") }
@@ -76,6 +82,7 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
     fun captchaCancelled() { captchaInFlight=false;mutable.update { it.copy(captcha=null,error="验证已取消") } }
     private suspend fun store(candidate: LoginCandidate,activate: Boolean) {
         val account=validateAll(candidate)
+        enforceRequiredMid(account.mid)
         currentCoroutineContext().ensureActive()
         repository.save(account,activate)
         retry=null;mutable.update { it.copy(saved=true,qrStatus="登录成功",notice="已保存 ${account.displayName}") }
@@ -136,6 +143,7 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
         val candidates=CredentialImport.parse(raw,platform)
         // Validate the whole batch before storing any account.
         val checked=candidates.map { validateAll(it) }
+        checked.forEach { enforceRequiredMid(it.mid) }
         checked.forEachIndexed { index,a -> repository.save(a,activate && index==checked.lastIndex) }
         mutable.update { it.copy(saved=true,notice="已导入 ${checked.size} 个账号") }
     }
@@ -150,6 +158,7 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
             val mid=c.mid ?: c.cookies.find {it.name=="DedeUserID"}?.value?.toLongOrNull()
                 ?: throw LoginFailure("缺少 UID 或 DedeUserID")
             require(mid>0) {"UID 无效"}
+            enforceRequiredMid(mid)
             BiliAccount(mid,c.name,c.face,cookies=c.cookies,appCredentials=c.apps,webRefreshToken=c.webRefreshToken,source="手动保存",webState="未验证")
         }
         repository.restore(io.github.iqonli.abiliauth.data.AccountBackup(accounts=accounts),io.github.iqonli.abiliauth.data.ImportConflict.KEEP_METADATA,false)
@@ -159,6 +168,7 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
     fun saveAppUnverified(mid: String,token: String,refresh: String,platform: String,activate: Boolean)=action {
         val uid=mid.toLongOrNull() ?: throw LoginFailure("缺少 UID")
         require(uid>0 && token.isNotBlank()) {"UID 或 Token 为空"}
+        enforceRequiredMid(uid)
         repository.save(BiliAccount(uid,appCredentials=listOf(AppCredential(platform,token,refresh)),webState="未添加",source="手动保存"),activate)
         mutable.update {it.copy(saved=true,notice="已保存")}
     }

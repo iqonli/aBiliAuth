@@ -26,9 +26,15 @@ import io.github.iqonli.abiliauth.data.BiliAccount
 import io.github.iqonli.abiliauth.authorization.QrAuthorizationActivity
 
 private val modes = listOf(
-    "tv" to "TV 扫码", "hd" to "HD 扫码", "web" to "WEB 扫码",
-    "password" to "账号密码", "sms" to "短信验证码", "browser" to "网页登录",
-    "cookie" to "Cookie / JSON", "app" to "APP 凭据", "transfer" to "BiliPai 迁移"
+    "password" to "账号密码登录",
+    "sms" to "短信验证码登录",
+    "hd" to "HD 扫码登录",
+    "web" to "WEB 扫码登录",
+    "browser" to "网页登录",
+    "tv" to "TV 扫码登录",
+    "cookie" to "Cookie / JSON",
+    "app" to "APP 凭据",
+    "transfer" to "BiliPai 迁移"
 )
 private enum class RootRoute { ACCOUNTS, ADD, ABOUT }
 
@@ -41,6 +47,7 @@ fun AuthApp(
     image: (Boolean) -> Unit,
     startAdding: Boolean = false,
     suggestedMid: String = "",
+    startMode: String = "",
     closeAdd: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -48,7 +55,7 @@ fun AuthApp(
     val state by vm.accounts.collectAsState()
     val ui by vm.ui.collectAsState()
     var route by rememberSaveable { mutableStateOf(if (startAdding) RootRoute.ADD else RootRoute.ACCOUNTS) }
-    var mode by rememberSaveable { mutableStateOf("") }
+    var mode by rememberSaveable { mutableStateOf(startMode) }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var activate by rememberSaveable { mutableStateOf(false) }
@@ -58,6 +65,7 @@ fun AuthApp(
     var deleting by remember { mutableStateOf<BiliAccount?>(null) }
     val snackbar = remember { SnackbarHostState() }
     SideEffect { vm.activateQr = activate }
+    LaunchedEffect(startMode) { if (startMode in listOf("tv", "hd", "web")) vm.prepareLogin(startMode) }
 
     fun openData(mid: Long? = null) {
         context.startActivity(Intent(context, AccountDataActivity::class.java).apply {
@@ -185,16 +193,31 @@ fun AuthApp(
                 }
                 RootRoute.ADD -> if (mode.isBlank()) {
                     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                        item {
+                            Text(
+                                "以下登录方式，越靠前权限越大，优先选择前面的",
+                                style = MaterialTheme.typography.body2,
+                                color = MaterialTheme.colors.onSurface.copy(alpha = .68f),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
+                        }
                         if (suggestedMid.isNotBlank()) item {
-                            Text("UID $suggestedMid", style = MaterialTheme.typography.subtitle1, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                            Text("UID $suggestedMid", style = MaterialTheme.typography.subtitle1, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp))
                         }
-                        item { SectionLabel("扫码登录") }
-                        items(modes.take(3)) { (key, title) ->
-                            ActionRow(title, if (key == "web") "获取 WEB Cookie" else "获取 APP 凭据", Icons.Default.QrCode) { mode = key; vm.prepareLogin(key) }
-                        }
-                        item { SectionLabel("其他登录") }
-                        items(modes.subList(3, 6)) { (key, title) ->
-                            ActionRow(title, icon = if (key == "browser") Icons.Default.Language else Icons.Default.Login) { mode = key; vm.prepareLogin(key) }
+                        items(modes.take(6)) { (key, title) ->
+                            val description = when (key) {
+                                "password", "sms" -> "获取 HD Token 和 Cookie"
+                                "hd" -> "获取 HD APP Token"
+                                "web" -> "获取 WEB Cookie 和刷新凭据"
+                                "browser" -> "获取 WEB Cookie"
+                                else -> "获取 TV APP Token"
+                            }
+                            val icon = when (key) {
+                                "hd", "web", "tv" -> Icons.Default.QrCode
+                                "browser" -> Icons.Default.Language
+                                else -> Icons.Default.Login
+                            }
+                            ActionRow(title, description, icon) { mode = key; vm.prepareLogin(key) }
                         }
                         item { SectionLabel("已有凭据") }
                         items(modes.drop(6)) { (key, title) ->

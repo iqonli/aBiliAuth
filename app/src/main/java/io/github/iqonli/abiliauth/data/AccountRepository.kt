@@ -16,31 +16,88 @@ class AccountRepository(private val disk: AccountPersistence) {
     val state = mutable.asStateFlow()
     private var loaded = false
     suspend fun load() = mutex.withLock {
-        if (!loaded) { mutable.value = disk.read(); loaded = true }
+        if (!loaded) {
+            val stored = disk.read()
+            val normalized = stored.copy(accounts = stored.accounts.map(::normalizeWebSessionMetadata))
+            if (normalized != stored) disk.write(normalized)
+            mutable.value = normalized
+            loaded = true
+        }
     }
     private fun commit(next: AccountState) { check(loaded); disk.write(next); mutable.value = next }
-    suspend fun save(account: BiliAccount, activate: Boolean = false) = mutex.withLock {
+    suspend fun save(account: BiliAccount, activate: Boolean = false, expectedRevision: String? = null) = mutex.withLock {
         check(loaded)
         require(account.mid > 0) { "UID 无效" }
         val before = mutable.value
         val old = before.accounts.find { it.mid == account.mid }
-        val merged = if (old == null) account.copy(sortOrder = before.accounts.size.toLong()) else account.copy(
-            alias = old.alias, note = old.note, createdAt = old.createdAt, sortOrder = old.sortOrder,
-            name = account.name.ifBlank { old.name }, face = account.face.ifBlank { old.face },
-            lastUsedAt = old.lastUsedAt,
-            defaultAppCredentialId=old.defaultAppCredentialId,
-            webSessions = if(account.cookies.isNotEmpty() && old.cookies.isNotEmpty() && (old.cookies!=account.cookies || (account.webRefreshToken.isNotBlank() && old.webRefreshToken!=account.webRefreshToken)))
-                (old.webSessions+WebSession(old.cookies,old.webRefreshToken,old.source)).distinctBy {it.cookies to it.refreshToken} else old.webSessions,
-            cookies = if (account.cookies.isEmpty()) old.cookies else account.cookies,
-            webRefreshToken = if(account.cookies.isEmpty() || account.cookies==old.cookies) account.webRefreshToken.ifBlank {old.webRefreshToken} else account.webRefreshToken,
-            webState = if (account.cookies.isEmpty()) old.webState else account.webState,
-            appCredentials = (old.appCredentials.filter { a -> account.appCredentials.none { it.platform == a.platform && it.accessToken == a.accessToken } } + account.appCredentials.map {incoming ->
-                val existing=old.appCredentials.find {it.platform==incoming.platform && it.accessToken==incoming.accessToken}
-                if(existing==null) incoming else incoming.copy(credentialId=existing.credentialId,alias=existing.alias,
-                    refreshToken=incoming.refreshToken.ifBlank {existing.refreshToken},buvid=incoming.buvid.ifBlank {existing.buvid},deviceId=incoming.deviceId.ifBlank {existing.deviceId})
-            }),
-            revision = UUID.randomUUID().toString()
-        )
+        if (expectedRevision != null && old?.revision != expectedRevision) {
+            throw IllegalStateException("账号凭据已变化，请重新尝试")
+        }
+        val merged = if (old == null) {
+            normalizeWebSessionMetadata(account.copy(
+                sortOrder = before.accounts.size.toLong(),
+                webCapturedAt = account.webCapturedAt.takeIf { it > 0L }
+                    ?: if (account.cookies.isNotEmpty()) System.currentTimeMillis() else 0L
+            ))
+        } else {
+            val incomingWebChanged = account.cookies.isNotEmpty() &&
+                (old.cookies != account.cookies ||
+                    (account.webRefreshToken.isNotBlank() && old.webRefreshToken != account.webRefreshToken))
+            val archivedCurrent = if (incomingWebChanged && old.cookies.isNotEmpty()) {
+                WebSession(
+                    old.cookies, old.webRefreshToken, old.source,
+                    capturedAt = old.webCapturedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    alias = old.webSessionAlias.ifBlank { nextWebSessionAlias(old.webSessions) }
+                )
+            } else null
+            val history = (old.webSessions + listOfNotNull(archivedCurrent))
+                .distinctBy { it.cookies to it.refreshToken }
+            val currentCookies = if (account.cookies.isEmpty()) old.cookies else account.cookies
+            val currentAlias = when {
+                currentCookies.isEmpty() -> ""
+                incomingWebChanged -> account.webSessionAlias
+                old.webSessionAlias.isNotBlank() -> old.webSessionAlias
+                else -> nextWebSessionAlias(history)
+            }
+            val currentCapturedAt = when {
+                currentCookies.isEmpty() -> 0L
+                incomingWebChanged -> account.webCapturedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                old.webCapturedAt > 0L -> old.webCapturedAt
+                else -> System.currentTimeMillis()
+            }
+            normalizeWebSessionMetadata(account.copy(
+                alias = old.alias, note = old.note, createdAt = old.createdAt, sortOrder = old.sortOrder,
+                name = account.name.ifBlank { old.name }, face = account.face.ifBlank { old.face },
+                lastUsedAt = old.lastUsedAt,
+                source = when {
+                    incomingWebChanged -> account.source
+                    old.cookies.isNotEmpty() -> old.source
+                    else -> account.source.ifBlank { old.source }
+                },
+                defaultAppCredentialId = old.defaultAppCredentialId,
+                webSessions = history,
+                cookies = currentCookies,
+                webRefreshToken = if (account.cookies.isEmpty() || account.cookies == old.cookies)
+                    account.webRefreshToken.ifBlank { old.webRefreshToken } else account.webRefreshToken,
+                webState = if (account.cookies.isEmpty()) old.webState else account.webState,
+                webSessionAlias = currentAlias,
+                webCapturedAt = currentCapturedAt,
+                appCredentials = (old.appCredentials.filter { a ->
+                    account.appCredentials.none { it.platform == a.platform && it.accessToken == a.accessToken }
+                } + account.appCredentials.map { incoming ->
+                    val existing = old.appCredentials.find {
+                        it.platform == incoming.platform && it.accessToken == incoming.accessToken
+                    }
+                    if (existing == null) incoming else incoming.copy(
+                        credentialId = existing.credentialId, alias = existing.alias,
+                        refreshToken = incoming.refreshToken.ifBlank { existing.refreshToken },
+                        buvid = incoming.buvid.ifBlank { existing.buvid },
+                        deviceId = incoming.deviceId.ifBlank { existing.deviceId }
+                    )
+                }),
+                revision = UUID.randomUUID().toString()
+            ))
+        }
         val items = before.accounts.filterNot { it.mid == merged.mid } + merged
         commit(before.copy(accounts = items.sortedBy { it.sortOrder }, activeMid =
             if (activate || before.activeMid == null) merged.mid else before.activeMid))
@@ -61,25 +118,71 @@ class AccountRepository(private val disk: AccountPersistence) {
         commit(s.copy(accounts = s.accounts.map { if (it.mid == mid) it.copy(alias=alias.trim(),note=note.trim()) else it }))
     }
     suspend fun updateCookies(mid: Long, revision: String, cookies: List<CookieRecord>) = mutex.withLock {
-        val s = mutable.value; val account = s.accounts.find { it.mid == mid && it.revision == revision } ?: return@withLock
-        commit(s.copy(accounts = s.accounts.map { if (it.mid == mid) account.copy(cookies = cookies) else it }))
+        val s = mutable.value
+        val account = s.accounts.find { it.mid == mid && it.revision == revision } ?: return@withLock
+        val changed = cookies != account.cookies
+        val history = if (changed && account.cookies.isNotEmpty()) {
+            (account.webSessions + WebSession(
+                account.cookies, account.webRefreshToken, account.source,
+                capturedAt = account.webCapturedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                alias = account.webSessionAlias.ifBlank { nextWebSessionAlias(account.webSessions) }
+            )).distinctBy { it.cookies to it.refreshToken }
+        } else account.webSessions
+        val updated = normalizeWebSessionMetadata(account.copy(
+            cookies = cookies,
+            webSessions = history,
+            webSessionAlias = when {
+                cookies.isEmpty() -> ""
+                changed -> nextWebSessionAlias(history)
+                else -> account.webSessionAlias
+            },
+            webCapturedAt = when {
+                cookies.isEmpty() -> 0L
+                changed -> System.currentTimeMillis()
+                else -> account.webCapturedAt
+            },
+            webState = if (cookies.isEmpty()) "未添加" else "未验证"
+        ))
+        commit(s.copy(accounts = s.accounts.map { if (it.mid == mid) updated else it }))
     }
     suspend fun editCredentials(mid: Long, revision: String, cookies: List<CookieRecord>?=null, apps: List<AppCredential>?=null) = mutex.withLock {
-        val before=mutable.value
-        val a=before.accounts.singleOrNull {it.mid==mid} ?: error("账号不存在")
-        check(a.revision==revision) {"凭据已更新，请重新打开"}
-        val next=a.copy(webSessions=if(cookies!=null && cookies!=a.cookies && a.cookies.isNotEmpty())
-            (a.webSessions+WebSession(a.cookies,a.webRefreshToken,a.source)).distinctBy {it.cookies to it.refreshToken} else a.webSessions,cookies=cookies ?: a.cookies,appCredentials=apps ?: a.appCredentials,
-            webState=if(cookies==null) a.webState else if(cookies.isEmpty()) "未添加" else "未验证",
-            webRefreshToken=if(cookies==null || cookies==a.cookies) a.webRefreshToken else "",
-            revision=UUID.randomUUID().toString())
-        // Use the backup validator for edited records as well as imported files.
-        BackupCodec.decode(BackupCodec.json.encodeToString(AccountBackup.serializer(),AccountBackup(accounts=listOf(next))))
-        commit(before.copy(accounts=before.accounts.map {if(it.mid==mid) next else it}))
+        val before = mutable.value
+        val a = before.accounts.singleOrNull { it.mid == mid } ?: error("账号不存在")
+        check(a.revision == revision) { "凭据已更新，请重新打开" }
+        val webChanged = cookies != null && cookies != a.cookies
+        val history = if (webChanged && a.cookies.isNotEmpty()) {
+            (a.webSessions + WebSession(
+                a.cookies, a.webRefreshToken, a.source,
+                capturedAt = a.webCapturedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                alias = a.webSessionAlias.ifBlank { nextWebSessionAlias(a.webSessions) }
+            )).distinctBy { it.cookies to it.refreshToken }
+        } else a.webSessions
+        val nextCookies = cookies ?: a.cookies
+        val next = a.copy(
+            webSessions = history,
+            cookies = nextCookies,
+            webSessionAlias = when {
+                nextCookies.isEmpty() -> ""
+                webChanged -> nextWebSessionAlias(history)
+                else -> a.webSessionAlias
+            },
+            webCapturedAt = when {
+                nextCookies.isEmpty() -> 0L
+                webChanged -> System.currentTimeMillis()
+                else -> a.webCapturedAt
+            },
+            appCredentials = apps ?: a.appCredentials,
+            webState = if (cookies == null) a.webState else if (cookies.isEmpty()) "未添加" else "未验证",
+            webRefreshToken = if (cookies == null || cookies == a.cookies) a.webRefreshToken else "",
+            revision = UUID.randomUUID().toString()
+        )
+        BackupCodec.decode(BackupCodec.json.encodeToString(AccountBackup.serializer(), AccountBackup(accounts=listOf(next))))
+        commit(before.copy(accounts=before.accounts.map { if (it.mid == mid) next else it }))
     }
     suspend fun restore(backup: AccountBackup,conflict: ImportConflict,restoreBindings: Boolean) = mutex.withLock {
-        val validated=BackupCodec.decode(BackupCodec.json.encodeToString(AccountBackup.serializer(),backup))
-        commit(BackupCodec.merge(mutable.value,validated,conflict,restoreBindings))
+        val validated = BackupCodec.decode(BackupCodec.json.encodeToString(AccountBackup.serializer(), backup))
+        val merged = BackupCodec.merge(mutable.value, validated, conflict, restoreBindings)
+        commit(merged.copy(accounts = merged.accounts.map(::normalizeWebSessionMetadata)))
     }
     suspend fun move(mid: Long,delta: Int) = mutex.withLock {
         val s=mutable.value;val list=s.accounts.toMutableList();val index=list.indexOfFirst {it.mid==mid}
@@ -109,14 +212,30 @@ class AccountRepository(private val disk: AccountPersistence) {
         if(s.accounts.none {it.mid==mid && it.revision==revision}) return@withLock
         commit(s.copy(accounts=s.accounts.map {if(it.mid==mid) it.copy(appCredentials=it.appCredentials.map {c ->if(c.credentialId==credentialId) c.copy(state=status) else c}) else it}))
     }
-    suspend fun useWebSession(mid: Long,revision: String,index: Int) = mutex.withLock {
-        val s=mutable.value;val a=s.accounts.single {it.mid==mid}
-        check(a.revision==revision) {"凭据已变化"}
-        val selected=a.webSessions[index]
-        val archived=(a.webSessions.filterIndexed {i,_ ->i!=index}+WebSession(a.cookies,a.webRefreshToken,a.source)).distinctBy {it.cookies to it.refreshToken}
-        val updated=a.copy(cookies=selected.cookies,webRefreshToken=selected.refreshToken,source=selected.source,
-            webSessions=archived,webState="未验证",revision=UUID.randomUUID().toString())
-        commit(s.copy(accounts=s.accounts.map {if(it.mid==mid) updated else it}))
+    suspend fun useWebSession(mid: Long, revision: String, index: Int) = mutex.withLock {
+        val s = mutable.value
+        val a = s.accounts.single { it.mid == mid }
+        check(a.revision == revision) { "凭据已变化" }
+        val selected = a.webSessions[index]
+        val currentArchive = if (a.cookies.isNotEmpty()) listOf(WebSession(
+            a.cookies, a.webRefreshToken, a.source,
+            capturedAt = a.webCapturedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            alias = a.webSessionAlias.ifBlank { nextWebSessionAlias(a.webSessions) }
+        )) else emptyList()
+        val archived = (a.webSessions.filterIndexed { i, _ -> i != index } + currentArchive)
+            .filter { it.cookies.isNotEmpty() }
+            .distinctBy { it.cookies to it.refreshToken }
+        val updated = a.copy(
+            cookies = selected.cookies,
+            webRefreshToken = selected.refreshToken,
+            source = selected.source,
+            webSessionAlias = selected.alias.ifBlank { nextWebSessionAlias(archived) },
+            webCapturedAt = selected.capturedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            webSessions = archived,
+            webState = "未验证",
+            revision = UUID.randomUUID().toString()
+        )
+        commit(s.copy(accounts = s.accounts.map { if (it.mid == mid) updated else it }))
     }
     suspend fun credentialMetadata(mid: Long,id: String,alias: String?=null,setDefault: Boolean=false) = mutex.withLock {
         val state=mutable.value;val account=state.accounts.single {it.mid==mid}

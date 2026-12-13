@@ -1,52 +1,39 @@
-# 0.4.4 前端交接
+# 0.4.5 前端交接
 
 ## 信息架构
 
 | 入口 | 页面与操作 |
 |---|---|
 | 首页 | 账号列表、搜索、排序、扫码授权、添加账号、备份与恢复、关于 |
-| 账号行 | 打开 WEB / APP / 账号页签 |
-| WEB 页签 | Cookie 状态、验证、Header、JSON 导出、编辑、合并导入、历史会话切换 |
-| APP 页签 | 多组 Token、默认凭据、备注、验证、显示、复制、编辑和删除 |
-| 账号页签 | UID、添加凭据、备注、当前账号、扫码授权、删除、单账号导出 |
-| 网页登录 | 可编辑网址、登录页面、UA 切换、回调设置、QQ 授权、回调粘贴、Cookie 读取 |
-| 备份与恢复 | 全量导出、文件/文本恢复、冲突预览和批量删除 |
+| 账号详情 | 账号信息、HD Token、TV Token、WEB Cookie 四个页签 |
+| 获取更多凭据 | 已有凭据、可尝试补全的缺失凭据、多选、自动授权、备用登录入口 |
+| WEB Cookie | Cookie 状态、验证、Header、JSON 导出、编辑、合并导入、历史会话切换 |
+| HD / TV Token | 多组 Token、默认凭据、备注、验证、显示、复制、编辑和删除 |
+| 登录方式 | 密码、短信、HD 扫码、WEB 扫码、网页登录、TV 扫码 |
+| 已有凭据 | Cookie / JSON、APP 凭据、BiliPai 迁移 |
 
 ## 交互调整
 
-- 账号详情工具栏不显示右上角操作按钮；添加凭据及原菜单操作统一放入账号页签。
-- UID 不再显示在页签上方。
-- WEB Cookie 已登录时，验证入口与状态同一行；需要验证时只显示“未登录，点击验证 Cookie”主按钮。
-- APP 凭据操作按钮单行排列，小屏可横向滚动。
-- WEB 历史会话编号按 `capturedAt` 从早到晚计算，显示顺序变化不改变编号。
-- 操作提示使用底部浮动 Snackbar，约 1.5 秒自动消失。
-- Cookie JSON 导出弹窗中复制、保存、分享均会关闭弹窗。
-- 对话框长内容使用统一的受限高度滚动容器，并避让软键盘；Cookie 预览使用惰性列表，避免长列表造成空白和滚动异常。
-- WebView 地址栏支持手动输入 URL 或搜索词。UA 按钮显示当前实际使用的电脑/手机 UA，并在点击时切换。
-- QQ 授权按钮继续由 `QqPageAssist.accepts` 判定显示；粘贴回调入口仅在 QQ 回调页面且已取得本次 state 时显示。
-- WebView 自动检测到可用 Cookie 后只提示，不自动写入账号；用户选择“读取”后进入现有 Cookie 预览和保存流程。
+- 账号详情页的“添加凭据”入口替换为“获取更多凭据”。
+- 获取更多凭据页分别展示已有凭据和缺失凭据；只允许勾选当前材料满足自动授权条件的项目。
+- HD Token 缺失时提供重新登录入口；WEB/TV 自动授权条件不足时提供对应扫码登录入口。
+- 获取成功后写入同一 UID；WEB/TV 凭据不会创建重复账号。
+- 已有凭据状态使用约 12% 透明度的绿色背景。
+- 账号页签顺序为“账号信息 / HD Token / TV Token / WEB Cookie”。
+- 历史 WEB 会话名称在会话创建时持久化。迁移旧数据时按 `capturedAt` 一次性分配名称；后续排序、切换和删除不重排名称。
+- 登录方式按密码、短信、HD 扫码、WEB 扫码、网页登录、TV 扫码排列，并显示各自可获取的凭据说明。
+- 从账号详情打开的登录/导入页绑定当前 UID；返回其他 UID 时拒绝保存。
 
-## 数据与协议兼容
+## 数据与协议
 
-- `accounts.v2.json`、备份 JSON、AtomicFile、旧版加密文件迁移入口不变。
-- `data/`、`login/`、`network/`、`authorization/`、`scanner/`、`transfer/` 中的业务协议和签名流程未重写。
-- 登录和扫码授权继续由原 ViewModel、LoginEngine 与 OfficialQrAuthorizationService 处理。
-- Cookie 自动检测复用现有 `validateCandidate`，读取后仍经过原有保存验证流程。
-- 回调恢复使用原始 state 校验；不构造 OAuth 参数，不清理 CookieManager，不销毁现有 WebView 会话。
-- `applicationId` 更新为 `com.iqonli.abiliauth`；Kotlin `namespace` 和源码包保持 `io.github.iqonli.abiliauth`。
-- `NOTICE.md`、`third_party/`、固定上游提交和许可证继续保留。Actions 继续使用 `iqonli-1` Secrets。
+- `BiliAccount` 新增 `webSessionAlias`、`webCapturedAt`，均带默认值；旧版 JSON 可解码，备份格式版本仍为 1。
+- 历史会话仍由 `WebSession` 保存 Cookie、Refresh Token、来源、创建时间和固定名称。
+- `CredentialCompletionService` 使用已有 Android 系列 APP Token 与 `bili_jct` 执行 WEB check/scene/confirm/poll 或 TV auth_code/confirm/poll。
+- 自动补全前通过 `/api/oauth2/info` 验证 APP Token UID，并检查 Cookie 中可用的 `DedeUserID` 是否匹配。
+- APP 授权不把 SESSDATA 作为前置条件；WEB 会话最终仍经过原 `validateCandidate` 验证。
+- 自动补全只覆盖 HD 系列 APP Token 到 WEB/TV。不能从 TV Token 或 WEB Cookie 生成 HD Token；条件不足时使用独立登录方式。
+- 密码、短信、验证码、风控、基础登录二维码和现有授权服务保持原实现。
 
 ## 构建与验收
 
-本轮不运行本地构建或测试。GitHub Actions 继续负责测试、Lint、打包和签名验证。真机重点验收：
-
-- 320dp 小屏、横屏、深浅主题、大字体、软键盘和弹窗滚动。
-- WEB Cookie 已登录/未登录两种状态与验证入口。
-- APP 凭据操作单行横向滚动。
-- 多条历史 WEB 会话编号在数据排序变化后保持登录时间编号。
-- WebView 地址编辑、电脑/手机 UA 切换、登录页面入口。
-- QQ 原生授权按钮、回调粘贴入口、系统链接设置及原 WebView 会话恢复。
-- Cookie 自动检测弹窗的取消、读取及后续验证保存。
-- 包名变更后的备份导出与新应用恢复。
-
-包名变更会导致 Android 将其识别为独立应用。旧版私有文件不会自动迁移，须通过原有公共 JSON 备份恢复。
+本轮不运行本地构建或测试。由 GitHub Actions 执行测试、Lint、Release 打包和签名验证。真机重点验收自动 WEB/TV 授权、UID 匹配、历史会话名称稳定、四个页签和大字体/小屏滚动。
