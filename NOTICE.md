@@ -1,0 +1,30 @@
+# Upstream notices
+
+aBiliAuth is distributed under GPL-3.0-only. The full license is in LICENSE.
+
+BiliPai: https://github.com/jay3-yy/BiliPai
+Pinned commit: 1df2f37e78d8c64a4238fecf0f6eb38934241d8b
+Copyright remains with the original BiliPai contributors.
+
+Adapted files:
+- core-data/.../core/network/AppSignUtils.kt -> app/.../network/AppSignUtils.kt
+- app/.../feature/login/LoginAppAuthPolicy.kt -> app/.../login/LoginAppAuthPolicy.kt
+- app/.../feature/login/PiliPlusLoginIdentityStore.kt -> app/.../login/IdentityStore.kt
+- app/.../feature/login/PiliPlusLoginIdentityPolicy.kt -> app/.../login/Identity.kt
+- app/.../feature/login/BiliPaiTransferCrypto.kt -> app/.../transfer/BiliPaiTransferCrypto.kt
+- app/.../feature/login/BiliPaiTransferChunks.kt -> app/.../transfer/BiliPaiTransferChunks.kt
+- app/.../feature/login/QrTransferModels.kt -> app/.../transfer/TransferModels.kt (account transport subset)
+
+LoginEngine, CredentialImport and CaptchaActivity implement the Kotlin integration using the upstream Passport contracts. UI, persistence and account orchestration are aBiliAuth implementations. Account data is never read from BiliPai's private application directory.
+
+PiliPlus: https://github.com/bggRGjQaUbCoE/PiliPlus
+Pinned commit: 217fb54f51f6764176319bbdedab2a7522d75401
+Design/protocol references: lib/pages/login/controller.dart, lib/http/login.dart,
+lib/utils/accounts.dart, lib/utils/accounts/account.dart.
+No Flutter/Dart source is included in this Android application.
+
+Changes include: independent application package, Material 2 interface, store-only login,
+per-login network sessions, multi-platform credentials, encrypted atomic persistence,
+desktop WebView capture, and account-only transfer reception.
+
+Third-party libraries keep their own licenses. Their Maven coordinates are in app/build.gradle.kts.

@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <application android:name=".AuthApplication" android:label="aBiliAuth" android:icon="@drawable/ic_app" android:theme="@style/AppTheme" android:allowBackup="false" android:supportsRtl="true" android:usesCleartextTraffic="false">
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+        <activity android:name=".web.BrowserActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:process=":browser" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".web.CaptchaActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:process=":captcha" android:exported="false" />
+    </application>
+</manifest>
