@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
 import io.github.iqonli.abiliauth.ui.SectionLabel
-import io.github.iqonli.abiliauth.ui.StatusMessage
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +24,7 @@ import io.github.iqonli.abiliauth.AuthApplication
 import io.github.iqonli.abiliauth.data.CredentialSelection
 import io.github.iqonli.abiliauth.network.cookieHeader
 import io.github.iqonli.abiliauth.ui.AuthTheme
+import io.github.iqonli.abiliauth.ui.FloatingSnackbarHost
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.*
 
@@ -95,6 +95,17 @@ class QrAuthorizationActivity: ComponentActivity() {
             var accountMenu by remember { mutableStateOf(false) }
             var credentialMenu by remember { mutableStateOf(false) }
             var paste by rememberSaveable { mutableStateOf(false) }
+            val snackbar = remember { SnackbarHostState() }
+            LaunchedEffect(message) {
+                val text = message
+                if (text.isNotBlank()) {
+                    val pending = launch { snackbar.showSnackbar(text, duration = SnackbarDuration.Indefinite) }
+                    delay(1500)
+                    snackbar.currentSnackbarData?.dismiss()
+                    pending.cancel()
+                    message = ""
+                }
+            }
             LaunchedEffect(loaded, state.accounts, selectedMid) {
                 if (!loaded) return@LaunchedEffect
                 if (selectedMid == null || state.accounts.none { it.mid == selectedMid }) selectedMid = state.activeMid ?: state.accounts.firstOrNull()?.mid
@@ -105,13 +116,15 @@ class QrAuthorizationActivity: ComponentActivity() {
                 }
             }
             LaunchedEffect(Unit) { launchOperation { repo.load(); loaded = true } }
-            Scaffold(modifier = Modifier.systemBarsPadding().imePadding(), topBar = {
+            Scaffold(
+                modifier = Modifier.systemBarsPadding().imePadding(),
+                snackbarHost = { FloatingSnackbarHost(snackbar) },
+                topBar = {
                 TopAppBar(backgroundColor = MaterialTheme.colors.surface, contentColor = MaterialTheme.colors.onSurface,
                     title = { Text("扫码授权") }, navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") } })
             }) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (message.isNotBlank()) StatusMessage(message, dismiss = { message = "" })
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                         SectionLabel("授权账号")
                         val account = state.accounts.find { it.mid == selectedMid }

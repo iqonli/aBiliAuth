@@ -8,11 +8,11 @@ android {
     namespace = "io.github.iqonli.abiliauth"
     compileSdk = 35
     defaultConfig {
-        applicationId = "io.github.iqonli.abiliauth"
+        applicationId = "com.iqonli.abiliauth"
         minSdk = 28
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.4.2"
+        versionCode = 12
+        versionName = "0.4.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

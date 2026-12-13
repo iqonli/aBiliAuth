@@ -50,3 +50,11 @@ Binary Eye source integration remains unchanged.
 0.4.0: MD2 account center, field/JSON credential editor, optional offline import, QQ page control assist and credential merge fixes are aBiliAuth code. Network connection pools are shared; Cookie jars remain per login. LoginEngine, captcha/risk protocols, transfer crypto and official QR authorization protocol files are unchanged. Coil Compose 2.7.0 (Apache-2.0, https://github.com/coil-kt/coil) loads account avatars.
 
 0.4.1: account list, grouped add flow, credential tabs, dedicated backup screen and QR authorization selection/confirmation UI are aBiliAuth code using Compose Material 2. UI style reference only: https://github.com/iqonli/ezBPM at 525f047ca408b6c8641aa17ed09add84615d705e (system Material toolbar, lists and buttons). No ezBPM source or resources were copied. All pinned protocol adaptations and third-party licenses above are retained unchanged.
+
+
+0.4.3 UI refinement
+The account-detail navigation, cookie status controls, credential action layout, stable WEB session labels, floating messages, export dialog behavior and WebView controls are aBiliAuth UI changes. MusicCardX was consulted as a visual reference for short bottom messages; no Flutter/Dart source, assets or dependencies were copied. Login, signing, CAPTCHA/risk, authorization and persistence protocols were not rewritten.
+
+Android applicationId changes from io.github.iqonli.abiliauth to com.iqonli.abiliauth. The Kotlin namespace and source package remain io.github.iqonli.abiliauth. The account JSON and backup schemas remain unchanged. Android treats the new applicationId as a separate app; users can move data through the existing public JSON backup/restore flow.
+
+0.4.4: the account-detail toolbar action cluster was removed and its add-credential action moved into the account tab. Dialog scrolling and keyboard avoidance refinements are aBiliAuth Compose UI changes; long Cookie previews use a lazy list. No third-party code or assets were copied. Authentication, signing, authorization, persistence, backup schemas and the existing upstream adaptations remain unchanged.

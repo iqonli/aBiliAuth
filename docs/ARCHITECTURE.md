@@ -36,3 +36,15 @@ AuthApp owns the account list, add chooser/form and About routes. Components.kt 
 AccountDataActivity without a mid opens backups. With a mid it opens WEB, APP and account tabs. Its Add action starts MainActivity with add=true and a suggested mid; the isolated add instance finishes on save or leaving its chooser. UID is prefilled only for manual APP import, and the repository still determines merge/new-account behavior by validated UID. Back from a form cancels the existing login task and returns to the chooser. Passwords, tokens and raw imports stay in memory, outside saved UI state.
 
 QrAuthorizationActivity keeps the existing check/scene/confirm operation methods. Its confirmation dialog uses the prepared request; the service's account revision binding remains intact. Account selection is restored before choosing a default credential after repository load.
+
+
+## Frontend 0.4.4
+
+AccountDataActivity now owns the UID row and account-level actions, including adding credentials; the account-detail toolbar has no right-side actions. WEB session labels are derived from `capturedAt` order while repository indices remain the operation keys. Cookie validation and import still call the existing validators and repository methods.
+
+Floating Material 2 Snackbar presentation is shared by account, backup, browser and authorization screens. The WebView address bar and UA controls are presentation/navigation changes; OAuthReturnPolicy and QqPageAssist remain the source of callback validation and QQ page matching. Cookie availability detection reuses `validateCandidate` and requires an explicit user choice before reading.
+
+The Android applicationId is `com.iqonli.abiliauth`; Kotlin namespace and source package remain `io.github.iqonli.abiliauth`. AccountState and AccountBackup serialization are unchanged. The new applicationId has a separate Android private data directory, so moving existing local data requires the existing public JSON backup/restore path.
+
+
+Long dialog content now shares a bounded, IME-aware scroll container. Cookie previews use a bounded lazy list so large cookie collections remain top-aligned and scroll predictably.

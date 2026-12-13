@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ fun AuthApp(
     closeAdd: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val dialogMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.55f
     val state by vm.accounts.collectAsState()
     val ui by vm.ui.collectAsState()
     var route by rememberSaveable { mutableStateOf(if (startAdding) RootRoute.ADD else RootRoute.ACCOUNTS) }
@@ -52,11 +54,9 @@ fun AuthApp(
     var activate by rememberSaveable { mutableStateOf(false) }
     var sorting by rememberSaveable { mutableStateOf("自定义") }
     var sortMenu by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<BiliAccount?>(null) }
     var deleting by remember { mutableStateOf<BiliAccount?>(null) }
     val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
     SideEffect { vm.activateQr = activate }
 
     fun openData(mid: Long? = null) {
@@ -76,18 +76,25 @@ fun AuthApp(
         if (route == RootRoute.ACCOUNTS) { searching = false; query = "" } else back()
     }
     // Consume success once. A later recomposition or notice must not navigate again.
-    LaunchedEffect(ui.saved, ui.notice) {
-        val notice = ui.notice
-        if (ui.saved) {
-            vm.resetLogin()
+    LaunchedEffect(ui.saved, ui.notice, ui.error) {
+        val saved = ui.saved
+        val message = ui.error.ifBlank { if (!startAdding) ui.notice else "" }
+        if (saved) {
             mode = ""
             if (startAdding) closeAdd() else route = RootRoute.ACCOUNTS
-        } else if (notice.isNotBlank()) vm.clearMessage()
-        if (notice.isNotBlank() && !startAdding) scope.launch { snackbar.showSnackbar(notice) }
+        }
+        if (message.isNotBlank()) {
+            val pending = launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite) }
+            kotlinx.coroutines.delay(1500)
+            snackbar.currentSnackbarData?.dismiss()
+            pending.cancel()
+        }
+        if (saved) vm.resetLogin()
+        else if (message.isNotBlank()) vm.clearMessage()
     }
     Scaffold(
         modifier = Modifier.systemBarsPadding().imePadding(),
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { FloatingSnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(when (route) {
@@ -105,6 +112,7 @@ fun AuthApp(
                         IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Default.Search, "搜索账号") }
                         IconButton(onClick = { context.startActivity(Intent(context, QrAuthorizationActivity::class.java)) }, enabled = ui.loaded) { Icon(Icons.Default.CropFree, "扫码授权") }
                         Box {
+                            var more by remember { mutableStateOf(false) }
                             IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, "更多") }
                             DropdownMenu(more, { more = false }) {
                                 DropdownMenuItem(onClick = { more = false; openData() }) { Text("备份与恢复") }
@@ -121,7 +129,6 @@ fun AuthApp(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (ui.error.isNotBlank()) StatusMessage(ui.error, error = true, dismiss = { vm.clearMessage() })
             if (!ui.loaded) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (ui.busy) CircularProgressIndicator() else OutlinedButton(onClick = { vm.load() }) { Text("重新读取账号") }
@@ -231,7 +238,6 @@ fun AuthApp(
                 RootRoute.ABOUT -> Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
                     Text("aBiliAuth", style = MaterialTheme.typography.h5, modifier = Modifier.padding(horizontal = 16.dp))
                     Text(io.github.iqonli.abiliauth.BuildConfig.VERSION_NAME, modifier = Modifier.padding(16.dp))
-                    ActionRow("备份与恢复", icon = Icons.Default.Folder) { openData() }
                     SectionLabel("开源来源")
                     listOf("aBiliAuth" to "https://github.com/iqonli/aBiliAuth", "BiliPai" to "https://github.com/jay3-yy/BiliPai", "PiliPlus" to "https://github.com/bggRGjQaUbCoE/PiliPlus", "Binary Eye" to "https://github.com/markusfisch/BinaryEye").forEach { (name, url) ->
                         ActionRow(name, icon = Icons.Default.OpenInNew) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
@@ -250,7 +256,10 @@ fun AuthApp(
         var alias by remember(account.mid) { mutableStateOf(account.alias) }
         var note by remember(account.mid) { mutableStateOf(account.note) }
         AlertDialog(onDismissRequest = { editing = null }, title = { Text("编辑备注") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Field(alias, { alias = it }, "备注名称"); Field(note, { note = it }, "说明", singleLine = false) } },
+            text = { DialogScrollColumn(dialogMaxHeight) {
+                Field(alias, { alias = it }, "备注名称")
+                Field(note, { note = it }, "说明", singleLine = false)
+            } },
             confirmButton = { TextButton(onClick = { vm.rename(account.mid, alias, note); editing = null }, enabled = !ui.busy) { Text("保存") } },
             dismissButton = { TextButton(onClick = { editing = null }) { Text("取消") } })
     }

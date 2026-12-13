@@ -1,61 +1,54 @@
 # aBiliAuth
 
-原生 Android B 站账号与凭据工具。Kotlin、Jetpack Compose、Material Design 2，最低 Android 9。
+原生 Android B 站账号与凭据管理工具。Kotlin、Jetpack Compose、Material Design 2，最低 Android 9。
 
-许可证：GPL-3.0-only。上游仓库、固定提交、改造范围见 [NOTICE.md](NOTICE.md)。
+许可证：GPL-3.0-only。上游仓库、固定提交、适配文件及许可证见 [NOTICE.md](NOTICE.md)。
 
-## 0.4.1 前端重写
+## 0.4.4 UI 调整
 
-- 账号首页使用普通列表，工具栏提供搜索、扫码授权、备份与恢复；添加账号使用标准 FAB。
-- 添加方式按扫码登录、其他登录、已有凭据分组。从账号详情添加后回到原详情；APP 手动导入预填 UID。相同 UID 合并，其他 UID 新建。
-- 凭据页分为 WEB、APP、账号，保留明文复制、显示、字段/JSON 编辑、未验证保存、历史会话及默认 APP 凭据。
-- 自定义排序的上移/下移放在账号菜单；批量删除收在备份页的批量管理中。
-- 授权页先选账号和具体 APP 凭据，识别相机/图片/文本二维码后，在标准对话框中确认授权。
-- 使用 Compose Material 2 默认字型、形状、列表、按钮、页签及对话框，补齐深色系统栏。
-- 协议、Repository、数据模型、备份格式、第三方适配及签名流程保持 0.4.0 基线。没有增加依赖。
+- Android applicationId 更新为 `com.iqonli.abiliauth`；Kotlin namespace 保留原值，避免不必要地移动业务源码包。
+- 账号详情移除右上角操作按钮，将添加凭据、备注、当前账号、扫码授权和删除操作放入账号页；UID 也移入账号页。
+- 关于页移除重复的备份入口，备份与恢复仍从首页菜单进入。
+- WEB Cookie 状态与验证入口合并显示；APP 凭据操作保持单行并允许横向滚动。
+- 历史 WEB 会话编号按 `capturedAt` 登录时间排序计算，不依赖页面显示顺序。
+- 全局操作消息改为底部浮动提示，显示约 1.5 秒。
+- Cookie JSON 导出弹窗的复制、保存和分享操作都会关闭弹窗；长列表使用受限高度的惰性列表，编辑与恢复弹窗支持内部滚动和键盘避让。
+- 内置网页登录增加可编辑地址栏、常驻登录页面入口、电脑/手机 UA 切换和回调链接设置。
+- QQ 授权按钮在 QQ 页面可用时显示；回调粘贴入口按 QQ 回调页面状态显示。恢复回调时沿用现有 WebView 和 Cookie 会话。
+- 登录页检测到可用 Cookie 时提示“已检测到可用 Cookie”，由用户选择读取或取消。
 
-界面结构和逐项设备验收见 [前端交接](docs/FRONTEND.md)。本轮仅源码静态复核，尚未启动或确认本轮 GitHub Actions，未作真机验收。
+本轮主要修改 UI 和调用组织。登录、验证码、风控、签名、扫码授权服务、明文存储、备份格式和第三方适配保持原实现。MusicCardX 仅作底部消息样式参考，没有复制 Flutter 源码或引入 Flutter 依赖。
 
-## 0.4.0
+## 功能
 
-- 重做 MD2 账号首页、登录入口、凭据页、授权页和网页登录工具栏。支持账号头像、搜索、五种排序、深浅主题。
-- Cookie 与 APP 凭据支持字段编辑、原始 JSON 编辑、复制、显示、删除、导出。
-- Cookie / Token 可选择“保存为未验证”，提供 UID 即可离线保存；在线验证仍单独保留。
-- 相同 Token 重复登录保留凭据 ID、备注和默认选择；不同 Token 分别保存。WEB 历史按 Cookie 与刷新凭据共同区分。
-- QQ 页面提供可见的原生“QQ 授权”入口，调用现有网页按钮；定向恢复已知 QQ 控件样式。未找到原控件时显示提示，不构造新 OAuth 参数。
-- 删除重复账号详情和图片解码遗留数组；合并 APP 验证逻辑，复用网络连接池，Cookie jar 仍独立；扫码缩放读取实际硬件范围。
+- 多账号保存、切换、备注、搜索、排序和删除。
+- TV、HD、WEB 扫码登录；密码和短信登录；验证码及密码风控续接。
+- 内置网页登录、QQ 外部拉起与官方回调处理。
+- Cookie、APP Token、兼容账号 JSON 导入。
+- 指定账号和具体凭据，为其他设备扫码授权登录。
+- 凭据显示、复制、编辑、原始 JSON 编辑、导出和分享。
+- 明文 JSON 备份与恢复，支持文件、粘贴、合并及冲突策略。
+- 内置 Binary Eye 源码适配的扫码器，支持相机和图片识别。
 
-## 登录与授权
+## 数据与包名迁移
 
-TV、HD、WEB 扫码，密码、短信、极验、密码风控短信续接，内置网页登录，Cookie / JSON / Token 导入，BiliPai 迁移。
+本地使用明文 `accounts.v2.json` 和 AtomicFile 原子写入。旧版 `EncryptedAccountFile` 保留用于迁移。备份仍包含账号、全部凭据、历史 WEB 会话及元数据，JSON 格式不变。
 
-添加账号默认保留当前账号。相同 UID 合并凭据、保留备注和排序。账号详情管理 Cookie、历史 WEB 会话和多平台 APP Token。
+由于 applicationId 从 `io.github.iqonli.abiliauth` 改为 `com.iqonli.abiliauth`，Android 会将新包名视为另一个应用。旧应用私有目录不会自动迁移。升级前请从旧版“备份与恢复”导出完整 JSON，在新包名应用中恢复；不要先卸载旧应用再尝试读取其私有文件。
 
-首页工具栏或账号菜单“扫码授权”可指定账号与具体 APP 凭据，为其他设备登录；支持实时扫码、图片和文本。授权请求读取后确认。
+## GitHub Actions
 
-Binary Eye CameraActivity 帧解码及相机结构已适配内置，CameraX + ZXing-C++，无需安装外部扫码器。Java ZXing 仅生成登录二维码。
-
-网页登录使用独立进程和 WebView 目录。QQ 域名默认移动 UA；更多菜单可切 UA、恢复按钮、粘贴回调、打开系统链接设置。QQ 官方 HTTPS 回调能否直达应用由 Android 链接处理设置决定。可将浏览器回调链接分享到 aBiliAuth，继续原会话。没有自行替换官方 OAuth 回调地址。
-
-## 数据
-
-本地 `accounts.v2.json` 和备份均为明文 JSON。旧加密文件仅作为兼容读取和迁移入口保留。
-
-首页更多菜单“备份与恢复”导出所有凭据，包含账号、Cookie、历史 WEB 会话、刷新凭据、APP Token、备注、默认选择、排序和用途配置。将文件保存到 Download 等公共目录，卸载重装后选择原文件恢复。支持单账号导出、系统分享、粘贴恢复和冲突策略。
-
-账号页折叠的“预留配置”用途绑定为预留配置，不会修改其他应用的账号或提供视频业务。
-
-## GitHub 构建
-
-推送 main/master 或运行 Build APK，执行单元测试、Release Lint、发布构建及 apksigner 签名验证。四项签名 Secrets：
+推送 `main` / `master` 或手动运行 Build APK，执行现有工作流中的测试、Lint、打包和签名验证。PR 使用调试构建。发布签名继续使用原有 `iqonli-1` Secrets：
 
 | Secret | 内容 |
 |---|---|
-| ABILI_KEYSTORE_BASE64 | iqonli-1.jks 的 Base64 |
-| ABILI_STORE_PASSWORD | 签名库密码 |
-| ABILI_KEY_ALIAS | 实际密钥别名 |
-| ABILI_KEY_PASSWORD | 密钥密码 |
+| `ABILI_KEYSTORE_BASE64` | iqonli-1.jks 的 Base64 |
+| `ABILI_STORE_PASSWORD` | 签名库密码 |
+| `ABILI_KEY_ALIAS` | 实际密钥别名 |
+| `ABILI_KEY_PASSWORD` | 密钥密码 |
 
-附件 `aBiliAuth-iqonli-1` 内为签名 APK。PR 仅调试构建，不使用发布密钥。Signed Release 使用相同签名，不自动发布 GitHub Release。
+签名密钥不在源码包内，不需要重新生成。工作流仍上传签名 APK artifact；是否自动触发取决于推送分支及工作流触发条件。
 
-本轮未在本地构建或运行测试。QQ 页面渲染、QQ App 回调、相机和触摸表现仍需设备验收。[验证范围](docs/VALIDATION.md)。
+## 本轮验证
+
+按要求不运行本地构建或测试。本轮交付包含源码静态修改；编译、单元测试、Release Lint、签名连续性和真机交互由 GitHub Actions 与设备验收确认。详细清单见 [docs/VALIDATION.md](docs/VALIDATION.md)，Termux 提交方法见 [docs/TERMUX.md](docs/TERMUX.md)。

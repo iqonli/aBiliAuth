@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.*
 import kotlinx.serialization.json.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
@@ -90,6 +92,7 @@ class AccountDataActivity: ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { AuthTheme {
             val state by repo.state.collectAsState()
+            val dialogMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.55f
             val mid = intent.getLongExtra("mid", 0).takeIf { it > 0 }
             val account = state.accounts.find { it.mid == mid }
             var tab by rememberSaveable { mutableStateOf(0) }
@@ -97,7 +100,6 @@ class AccountDataActivity: ComponentActivity() {
             var confirmDelete by remember { mutableStateOf(false) }
             var selected by remember { mutableStateOf(setOf<Long>()) }
             var importText by remember { mutableStateOf<String?>(null) }
-            var more by remember { mutableStateOf(false) }
             var advanced by rememberSaveable { mutableStateOf(false) }
             var manage by rememberSaveable { mutableStateOf(false) }
             var exportCookies by remember { mutableStateOf<String?>(null) }
@@ -107,40 +109,57 @@ class AccountDataActivity: ComponentActivity() {
                 startActivity(Intent(this@AccountDataActivity, io.github.iqonli.abiliauth.MainActivity::class.java)
                     .putExtra("add", true).putExtra("mid", mid ?: 0))
             }
+            val snackbar = remember { SnackbarHostState() }
             BackHandler(manage && mid==null) {manage=false;selected=emptySet()}
             LaunchedEffect(Unit) { work { repo.load(); ready = true } }
+            LaunchedEffect(status) {
+                val message = status
+                if (message.isNotBlank()) {
+                    val pending = launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite) }
+                    delay(1500)
+                    snackbar.currentSnackbarData?.dismiss()
+                    pending.cancel()
+                    status = ""
+                }
+            }
+            fun verifyCookie(a: BiliAccount) {
+                work {
+                    try {
+                        val validated = validateCandidate(LoginCandidate(a.cookies, mid = a.mid, source = a.source))
+                        repo.markWebState(a.mid, a.revision, validated.webState)
+                        status = "验证通过"
+                    } catch (e: LoginFailure) {
+                        if (e.message == "登录已失效" || e.message?.contains("-101") == true) {
+                            repo.markWebState(a.mid, a.revision, "已失效")
+                        }
+                        throw e
+                    }
+                }
+            }
             Scaffold(
                 modifier = Modifier.systemBarsPadding().imePadding(),
+                snackbarHost = { FloatingSnackbarHost(snackbar) },
                 topBar = {
-                    TopAppBar(backgroundColor = MaterialTheme.colors.surface, contentColor = MaterialTheme.colors.onSurface,
+                    TopAppBar(
+                        backgroundColor = MaterialTheme.colors.surface,
+                        contentColor = MaterialTheme.colors.onSurface,
                         title = { Text(if (mid == null) "备份与恢复" else account?.displayName ?: "账号") },
-                        navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") } },
-                        actions = {
-                            if (account != null) {
-                                IconButton(onClick = { addCredential() }, enabled = !busy) { Icon(Icons.Default.Add, "添加凭据") }
-                                Box {
-                                    IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, "更多") }
-                                    DropdownMenu(more, { more = false }) {
-                                        DropdownMenuItem(onClick = { more = false; startActivity(Intent(this@AccountDataActivity, io.github.iqonli.abiliauth.authorization.QrAuthorizationActivity::class.java).putExtra("mid", account.mid)) }) { Text("扫码授权") }
-                                        DropdownMenuItem(onClick = { more = false; rename = true }, enabled = !busy) { Text("编辑备注") }
-                                        DropdownMenuItem(onClick = { more = false; selected = setOf(account.mid); confirmDelete = true }, enabled = !busy) { Text("删除账号", color = MaterialTheme.colors.error) }
-                                    }
-                                }
-                            }
-                        })
+                        navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") } }
+                    )
                 }
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (status.isNotBlank()) StatusMessage(status, dismiss = { status = "" })
                     if (!ready && !busy) TextButton(onClick = { work { repo.load(); ready = true } }, modifier = Modifier.padding(16.dp)) { Text("重新读取账号") }
                     if (ready) {
                         val a = account
                         if (mid != null && a == null) Text("账号不存在", modifier = Modifier.padding(16.dp))
                         else if (a != null) {
-                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("UID ${a.mid}", style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { copy(a.mid.toString()) }) { Text("复制 UID") }
+                            val sessionNumberByIndex = remember(a.webSessions) {
+                                a.webSessions.withIndex()
+                                    .sortedWith(compareBy<IndexedValue<WebSession>> { it.value.capturedAt }.thenBy { it.index })
+                                    .mapIndexed { number, entry -> entry.index to (number + 1) }
+                                    .toMap()
                             }
                             TabRow(tab, backgroundColor = MaterialTheme.colors.surface, contentColor = MaterialTheme.colors.primary) {
                                 listOf("WEB", "APP", "账号").forEachIndexed { index, title -> Tab(tab == index, { tab = index }, text = { Text(title) }) }
@@ -150,21 +169,25 @@ class AccountDataActivity: ComponentActivity() {
                                     when (tab) {
                                         0 -> {
                                             Text("${a.cookies.size} 项 Cookie", style = MaterialTheme.typography.h6)
-                                            Text(a.webState, style = MaterialTheme.typography.body2)
-                                            if (a.cookies.isEmpty()) OutlinedButton(onClick = { addCredential() }) { Text("登录或导入") }
-                                            else {
-                                                Button(onClick = { work {
-                                                    try {
-                                                        val validated = validateCandidate(LoginCandidate(a.cookies, mid = a.mid, source = a.source))
-                                                        repo.markWebState(a.mid, a.revision, validated.webState); status = "验证通过"
-                                                    } catch (e: LoginFailure) {
-                                                        if (e.message == "登录已失效" || e.message?.contains("-101") == true) repo.markWebState(a.mid, a.revision, "已失效")
-                                                        throw e
-                                                    }
-                                                } }, enabled = !busy) { Text("验证 Cookie") }
-                                            }
+                                             if (a.cookies.isEmpty()) {
+                                                 Text("未添加", style = MaterialTheme.typography.body2)
+                                                 OutlinedButton(onClick = { addCredential() }, enabled = !busy) { Text("登录或导入") }
+                                             } else if (a.webState == "已登录") {
+                                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                     Text("已登录", style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f))
+                                                     TextButton(onClick = { verifyCookie(a) }, enabled = !busy) { Text("验证 Cookie") }
+                                                 }
+                                             } else {
+                                                 Button(onClick = { verifyCookie(a) }, enabled = !busy) {
+                                                     Text("未登录，点击验证 Cookie")
+                                                 }
+                                             }
                                             val cookieJson = BackupCodec.json.encodeToString(ListSerializer(CookieRecord.serializer()), a.cookies)
-                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
                                                 TextButton(onClick = { copy(cookieHeader(a.cookies, "https://api.bilibili.com/".toHttpUrl())) }) { Text("复制 Header") }
                                                 TextButton(onClick = { exportCookies = cookieJson }) { Text("导出 JSON") }
                                                 TextButton(onClick = { editor = EditPayload(a.mid, a.revision, "cookies", cookieJson) }, enabled = !busy) { Text("编辑 JSON") }
@@ -184,7 +207,7 @@ class AccountDataActivity: ComponentActivity() {
                                                 Text("历史会话", style = MaterialTheme.typography.h6)
                                                 a.webSessions.forEachIndexed { i, session ->
                                                     Column {
-                                                        Text(session.alias.ifBlank { "会话 ${i + 1}" }, style = MaterialTheme.typography.subtitle1)
+                                                        Text(session.alias.ifBlank { "会话 ${sessionNumberByIndex[i] ?: (i + 1)}" }, style = MaterialTheme.typography.subtitle1)
                                                         Text("${session.source}  ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(session.capturedAt))}", style = MaterialTheme.typography.caption)
                                                         TextButton(onClick = { work { repo.useWebSession(a.mid, a.revision, i); status = "已切换 WEB 会话" } }, enabled = !busy) { Text("切换到此会话") }
                                                     }
@@ -199,7 +222,11 @@ class AccountDataActivity: ComponentActivity() {
                                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                         Text(c.alias.ifBlank { "${c.platform} ${i + 1}" }, style = MaterialTheme.typography.subtitle1)
                                                         Text("${c.platform} ${c.state}", style = MaterialTheme.typography.caption)
-                                                        FlowRow {
+                                                        Row(
+                                                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
                                                             TextButton(onClick = { work { repo.credentialMetadata(a.mid, c.credentialId, setDefault = true) } }, enabled = !busy && a.defaultAppCredentialId != c.credentialId) { Text(if (a.defaultAppCredentialId == c.credentialId) "默认凭据" else "设为默认") }
                                                             TextButton(onClick = { editor = EditPayload(a.mid, a.revision, "alias:" + c.credentialId, c.alias) }, enabled = !busy) { Text("备注") }
                                                             TextButton(onClick = { work { validateAppCredential(c, a.mid); repo.markAppState(a.mid, a.revision, c.credentialId, "已验证"); status = "验证通过" } }, enabled = !busy) { Text("验证") }
@@ -216,9 +243,24 @@ class AccountDataActivity: ComponentActivity() {
                                         }
                                         2 -> {
                                             Text(a.name.ifBlank { a.displayName }, style = MaterialTheme.typography.h6)
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                Text("UID ${a.mid}", style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f))
+                                                TextButton(onClick = { copy(a.mid.toString()) }) { Text("复制 UID") }
+                                            }
                                             if (a.note.isNotBlank()) Text(a.note)
-                                            TextButton(onClick = { rename = true }, enabled = !busy) { Text("编辑备注") }
-                                            OutlinedButton(onClick = { work { repo.activate(a.mid); status = "已设为当前账号" } }, enabled = !busy && state.activeMid != a.mid) { Text(if (state.activeMid == a.mid) "当前账号" else "设为当前账号") }
+                                            FlowRow {
+                                                TextButton(onClick = { addCredential() }, enabled = !busy) { Text("添加凭据") }
+                                                TextButton(onClick = { rename = true }, enabled = !busy) { Text("编辑备注") }
+                                                TextButton(onClick = { work { repo.activate(a.mid); status = "已设为当前账号" } }, enabled = !busy && state.activeMid != a.mid) {
+                                                    Text(if (state.activeMid == a.mid) "当前账号" else "设为当前账号")
+                                                }
+                                                TextButton(onClick = {
+                                                    startActivity(Intent(this@AccountDataActivity, io.github.iqonli.abiliauth.authorization.QrAuthorizationActivity::class.java).putExtra("mid", a.mid))
+                                                }, enabled = !busy) { Text("扫码授权") }
+                                                TextButton(onClick = { selected = setOf(a.mid); confirmDelete = true }, enabled = !busy) {
+                                                    Text("删除账号", color = MaterialTheme.colors.error)
+                                                }
+                                            }
                                             Divider()
                                             Text("导出此账号", style = MaterialTheme.typography.subtitle1)
                                             ExportButtons(BackupCodec.encode(state, a.mid))
@@ -267,16 +309,17 @@ class AccountDataActivity: ComponentActivity() {
                 }
             }
             exportCookies?.let { json ->
-                AlertDialog(onDismissRequest = { exportCookies = null }, title = { Text("导出 Cookie") },
-                    text = { ExportButtons(json) }, confirmButton = { TextButton(onClick = { exportCookies = null }) { Text("关闭") } })
+                AlertDialog(onDismissRequest = { exportCookies = null }, title = { Text("导出 Cookie 为 JSON") },
+                    text = { ExportButtons(json) { exportCookies = null } },
+                    confirmButton = { TextButton(onClick = { exportCookies = null }) { Text("关闭") } })
             }
             if (rename && account != null) {
                 var alias by remember(account.mid) { mutableStateOf(account.alias) }
                 var note by remember(account.mid) { mutableStateOf(account.note) }
                 AlertDialog(onDismissRequest = { rename = false }, title = { Text("编辑备注") },
-                    text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(alias, { alias = it }, label = { Text("备注名称") })
-                        OutlinedTextField(note, { note = it }, label = { Text("说明") })
+                    text = { DialogScrollColumn(dialogMaxHeight) {
+                        OutlinedTextField(alias, { alias = it }, modifier = Modifier.fillMaxWidth(), label = { Text("备注名称") }, singleLine = true)
+                        OutlinedTextField(note, { note = it }, modifier = Modifier.fillMaxWidth().heightIn(min = minOf(96.dp, dialogMaxHeight * 0.65f), max = dialogMaxHeight * 0.65f), label = { Text("说明") }, maxLines = 8)
                     } },
                     confirmButton = { TextButton(onClick = { work { repo.rename(account.mid, alias, note); rename = false; status = "已保存" } }, enabled = !busy) { Text("保存") } },
                     dismissButton = { TextButton(onClick = { rename = false }) { Text("取消") } })
@@ -287,11 +330,17 @@ class AccountDataActivity: ComponentActivity() {
                     dismissButton = { TextButton(onClick = { deleteCredential = null }) { Text("取消") } })
             }
             if(confirmDelete) AlertDialog(onDismissRequest={confirmDelete=false},title={Text("删除 ${selected.size} 个账号")},confirmButton={TextButton(onClick={confirmDelete=false;work {repo.removeMany(selected);selected=emptySet();if(mid!=null) withContext(Dispatchers.Main) {finish()}}}){Text("删除")}},dismissButton={TextButton(onClick={confirmDelete=false}){Text("取消")}})
-            importText?.let {value -> AlertDialog(onDismissRequest={importText=null},title={Text("粘贴备份")},text={OutlinedTextField(value,{importText=it},modifier=Modifier.heightIn(max=320.dp))},confirmButton={TextButton(onClick={work {pendingBackup=BackupCodec.decode(value);importText=null}}){Text("预览")}},dismissButton={TextButton(onClick={importText=null}){Text("取消")}})}
+            importText?.let {value -> AlertDialog(
+                onDismissRequest={importText=null},
+                title={Text("粘贴备份")},
+                text={OutlinedTextField(value,{importText=it},modifier=Modifier.fillMaxWidth().heightIn(min=minOf(120.dp,dialogMaxHeight),max=dialogMaxHeight),maxLines=8)},
+                confirmButton={TextButton(onClick={work {pendingBackup=BackupCodec.decode(value);importText=null}}){Text("预览")}},
+                dismissButton={TextButton(onClick={importText=null}){Text("取消")}}
+            )}
             pendingBackup?.let {backup ->
                 var conflict by remember(backup) {mutableStateOf(ImportConflict.KEEP_METADATA)}
                 var bindings by remember(backup) {mutableStateOf(false)}
-                AlertDialog(onDismissRequest={pendingBackup=null},title={Text("恢复 ${backup.accounts.size} 个账号")},text={Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState())) {
+                AlertDialog(onDismissRequest={pendingBackup=null},title={Text("恢复 ${backup.accounts.size} 个账号")},text={DialogScrollColumn(dialogMaxHeight) {
                     backup.accounts.forEach {Text("${it.displayName} UID ${it.mid}${if(state.accounts.any {a ->a.mid==it.mid}) "（已存在）" else ""}")}
                     Text("重复 UID")
                     listOf(ImportConflict.KEEP_METADATA to "更新凭据，保留本地备注和排序",ImportConflict.OVERWRITE to "使用备份覆盖",ImportConflict.SKIP to "跳过").forEach {(v,label) ->Row(Modifier.fillMaxWidth().clickable(enabled=!busy) {conflict=v},verticalAlignment=Alignment.CenterVertically) {RadioButton(conflict==v,null,enabled=!busy);Text(label,modifier=Modifier.weight(1f).padding(vertical=12.dp))}}
@@ -328,10 +377,12 @@ class AccountDataActivity: ComponentActivity() {
         }}
     }
     @OptIn(ExperimentalLayoutApi::class)
-    @Composable private fun ExportButtons(text: String) {
-        FlowRow {TextButton(onClick={copy(text)},enabled=!busy){Text("复制 JSON")}
-            TextButton(onClick={pendingOutput=text;saveFile.launch("aBiliAuth-${System.currentTimeMillis()}.json")},enabled=!busy){Text("保存文件")}
-            TextButton(onClick={share(text)},enabled=!busy){Text("分享")}}
+    @Composable private fun ExportButtons(text: String, onAction: () -> Unit = {}) {
+        FlowRow {
+            TextButton(onClick={copy(text); onAction()}, enabled=!busy) { Text("复制 JSON") }
+            TextButton(onClick={pendingOutput=text; saveFile.launch("aBiliAuth-${System.currentTimeMillis()}.json"); onAction()}, enabled=!busy) { Text("保存文件") }
+            TextButton(onClick={share(text); onAction()}, enabled=!busy) { Text("分享") }
+        }
     }
 }
 class ExportState: ViewModel() {var text=""}
@@ -357,9 +408,15 @@ private data class EditPayload(val mid: Long,val revision: String,val kind: Stri
     val structured=kind.startsWith("cookie:") || kind=="newCookie" || kind.startsWith("app:") || kind=="newApp"
     var source by remember(kind) {mutableStateOf(!structured)}
     val obj=runCatching {BackupCodec.json.parseToJsonElement(raw) as? JsonObject}.getOrNull()
-    Column(Modifier.fillMaxWidth().heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    val dialogMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.55f
+    DialogScrollColumn(dialogMaxHeight) {
         if(structured) TextButton(onClick={source=!source}){Text(if(source) "字段编辑" else "原始 JSON")}
-        if(source || obj==null) OutlinedTextField(raw,change,modifier=Modifier.fillMaxWidth(),label={Text(when {kind=="merge" -> "Cookie Header 或 JSON";kind.startsWith("alias:") -> "备注";else -> "JSON"})})
+        if(source || obj==null) OutlinedTextField(
+            raw, change,
+            modifier = Modifier.fillMaxWidth().heightIn(min = minOf(120.dp, dialogMaxHeight * 0.8f), max = dialogMaxHeight * 0.8f),
+            label = { Text(when { kind == "merge" -> "Cookie Header 或 JSON"; kind.startsWith("alias:") -> "备注"; else -> "JSON" }) },
+            maxLines = 8
+        )
         else {
             val cookie=kind.startsWith("cookie:") || kind=="newCookie"
             val fields=if(cookie) listOf("name","value","domain","path","expiresAt") else listOf("platform","accessToken","refreshToken","alias","buvid","deviceId","expiresAt")
