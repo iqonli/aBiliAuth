@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.iqonli.abiliauth.ui
 
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -27,6 +29,7 @@ private val modes=listOf("tv" to "TV 扫码","hd" to "HD 扫码","web" to "WEB �
 
 @Composable
 fun AuthApp(vm: AuthViewModel,browser: (Boolean)->Unit,importFile: (Boolean,String)->Unit,scan: (Boolean)->Unit,image: (Boolean)->Unit) {
+    val context=LocalContext.current
     val state by vm.accounts.collectAsState()
     val ui by vm.ui.collectAsState()
     var page by rememberSaveable { mutableStateOf("accounts") }
@@ -48,7 +51,7 @@ fun AuthApp(vm: AuthViewModel,browser: (Boolean)->Unit,importFile: (Boolean,Stri
         modifier=Modifier.fillMaxSize().systemBarsPadding().imePadding(),
         snackbarHost={ SnackbarHost(snackbar) },
         topBar={TopAppBar(title={ Text(when(page) { "login" -> modes.find { it.first==mode }?.second ?: "添加账号";"detail" -> "账号详情";else -> "aBiliAuth" }) },navigationIcon=if(page!="accounts") {{IconButton(onClick={back()}) {Icon(Icons.Default.ArrowBack,contentDescription="返回")}}} else null,
-            actions={if(page=="accounts") IconButton(onClick={page="about"}) {Icon(Icons.Default.Info,contentDescription="关于")}})},
+            actions={if(page=="accounts") TextButton(onClick={context.startActivity(Intent(context,io.github.iqonli.abiliauth.authorization.QrAuthorizationActivity::class.java))}) {Text("扫码",color=MaterialTheme.colors.onPrimary)};if(page=="accounts") TextButton(onClick={context.startActivity(Intent(context,AccountDataActivity::class.java))}) {Text("账号数据",color=MaterialTheme.colors.onPrimary)};if(page=="accounts") IconButton(onClick={page="about"}) {Icon(Icons.Default.Info,contentDescription="关于")}})},
         floatingActionButton={if(page=="accounts" && ui.loaded) FloatingActionButton(onClick={ vm.resetLogin();activate=false;page="login" }) {Icon(Icons.Default.Add,contentDescription="添加账号")}}
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -87,6 +90,7 @@ fun AuthApp(vm: AuthViewModel,browser: (Boolean)->Unit,importFile: (Boolean,Stri
                         if(account.note.isNotBlank()) Text(account.note)
                         Text("WEB ${account.webState}")
                         Text("Cookie ${account.cookies.size} 项")
+                        Button(onClick={context.startActivity(Intent(context,AccountDataActivity::class.java).putExtra("mid",account.mid))}) {Text("管理凭据")}
                         account.appCredentials.forEach { Text("APP ${it.platform}") }
                         Text("来源 ${account.source}")
                         Button(onClick={vm.activate(account.mid)},enabled=!ui.busy && account.mid!=state.activeMid) {Text(if(account.mid==state.activeMid) "当前账号" else "设为当前账号")}
@@ -126,7 +130,7 @@ fun AuthApp(vm: AuthViewModel,browser: (Boolean)->Unit,importFile: (Boolean,Stri
                     }
                 }
                 "about" -> Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Text("aBiliAuth 0.1.0",style=MaterialTheme.typography.h5)
+                    Text("aBiliAuth 0.2.1",style=MaterialTheme.typography.h5)
                     Text("GPL-3.0-only")
                     Text("基于 BiliPai 登录实现，参考 PiliPlus 账号管理。")
                     Text("github.com/iqonli/aBiliAuth")

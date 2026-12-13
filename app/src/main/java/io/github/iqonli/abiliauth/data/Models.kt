@@ -16,9 +16,13 @@ data class CookieRecord(
 data class AppCredential(
     val platform: String, val accessToken: String, val refreshToken: String = "",
     val expiresAt: Long? = null, val updatedAt: Long = System.currentTimeMillis(),
-    val buvid: String = "", val deviceId: String = ""
+    val buvid: String = "", val deviceId: String = "", val state: String = "未验证", val credentialId: String = UUID.randomUUID().toString()
 ) { override fun toString() = "AppCredential(platform=$platform)" }
 
+@Serializable
+data class WebSession(val cookies: List<CookieRecord>,val refreshToken: String="",val source: String="",val capturedAt: Long=System.currentTimeMillis()) {
+    override fun toString()="WebSession(capturedAt=$capturedAt)"
+}
 @Serializable
 data class BiliAccount(
     val mid: Long, val name: String = "", val face: String = "",
@@ -26,7 +30,7 @@ data class BiliAccount(
     val sortOrder: Long = 0, val lastUsedAt: Long = 0,
     val cookies: List<CookieRecord> = emptyList(),
     val appCredentials: List<AppCredential> = emptyList(),
-    val webRefreshToken: String = "", val source: String = "",
+    val webSessions: List<WebSession> = emptyList(), val webRefreshToken: String = "", val source: String = "",
     val webState: String = "未验证", val revision: String = UUID.randomUUID().toString()
 ) {
     val displayName get() = alias.ifBlank { name.ifBlank { "账号 $mid" } }
@@ -41,6 +45,6 @@ data class AccountState(val version: Int = 1, val accounts: List<BiliAccount> = 
 
 data class LoginCandidate(val cookies: List<CookieRecord>, val apps: List<AppCredential> = emptyList(),
     val mid: Long? = null, val name: String = "", val face: String = "",
-    val webRefreshToken: String = "", val source: String = "") {
+    val webSessions: List<WebSession> = emptyList(), val webRefreshToken: String = "", val source: String = "") {
     override fun toString() = "LoginCandidate(mid=$mid, source=$source)"
 }

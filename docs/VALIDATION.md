@@ -22,3 +22,14 @@
 ## 设备验收
 
 真实账号的扫码、短信、密码风控和网页登录需在安装后验收。源码中没有内置测试账号。
+
+## 第二批
+
+开发基线：b432606e3bdefe539ffadf2064286ad0b13a60a0。
+登录目录、验证码 Activity、浏览器 Activity、BiliPai 迁移目录与基线一致。
+新增 AccountBackupTest，覆盖格式完整性、UID 冲突、恢复绑定、原子失败、旧编辑拒绝、排序和批量删除。
+按用户要求未在本地运行构建或测试，交由原 GitHub Actions 工作流执行。
+
+## 0.2.1
+
+按用户要求合并扫码授权、QQ 外部拉起和多凭据保留。本次修改 BrowserActivity 的 URL 分发及弹窗处理、AccountRepository 保存合并策略；登录、极验、密码风控协议保持基线。新增授权服务来自已固定的 BiliPai 源码，具体来源见 NOTICE.md。构建与测试仍交给 GitHub Actions。

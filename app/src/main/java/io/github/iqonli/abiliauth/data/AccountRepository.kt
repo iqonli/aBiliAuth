@@ -28,10 +28,12 @@ class AccountRepository(private val disk: AccountPersistence) {
             alias = old.alias, note = old.note, createdAt = old.createdAt, sortOrder = old.sortOrder,
             name = account.name.ifBlank { old.name }, face = account.face.ifBlank { old.face },
             lastUsedAt = old.lastUsedAt,
+            webSessions = if(account.cookies.isNotEmpty() && old.cookies.isNotEmpty() && old.cookies!=account.cookies)
+                (old.webSessions+WebSession(old.cookies,old.webRefreshToken,old.source)).distinctBy {it.cookies} else old.webSessions,
             cookies = if (account.cookies.isEmpty()) old.cookies else account.cookies,
             webRefreshToken = account.webRefreshToken.ifBlank { old.webRefreshToken },
             webState = if (account.cookies.isEmpty()) old.webState else account.webState,
-            appCredentials = (old.appCredentials.filter { a -> account.appCredentials.none { it.platform == a.platform } } + account.appCredentials),
+            appCredentials = (old.appCredentials.filter { a -> account.appCredentials.none { it.platform == a.platform && it.accessToken == a.accessToken } } + account.appCredentials),
             revision = UUID.randomUUID().toString()
         )
         val items = before.accounts.filterNot { it.mid == merged.mid } + merged
@@ -56,5 +58,59 @@ class AccountRepository(private val disk: AccountPersistence) {
     suspend fun updateCookies(mid: Long, revision: String, cookies: List<CookieRecord>) = mutex.withLock {
         val s = mutable.value; val account = s.accounts.find { it.mid == mid && it.revision == revision } ?: return@withLock
         commit(s.copy(accounts = s.accounts.map { if (it.mid == mid) account.copy(cookies = cookies) else it }))
+    }
+    suspend fun editCredentials(mid: Long, revision: String, cookies: List<CookieRecord>?=null, apps: List<AppCredential>?=null) = mutex.withLock {
+        val before=mutable.value
+        val a=before.accounts.singleOrNull {it.mid==mid} ?: error("账号不存在")
+        check(a.revision==revision) {"凭据已更新，请重新打开"}
+        val next=a.copy(webSessions=if(cookies!=null && cookies!=a.cookies && a.cookies.isNotEmpty())
+            (a.webSessions+WebSession(a.cookies,a.webRefreshToken,a.source)).distinctBy {it.cookies} else a.webSessions,cookies=cookies ?: a.cookies,appCredentials=apps ?: a.appCredentials,
+            webState=if(cookies==null) a.webState else if(cookies.isEmpty()) "未添加" else "未验证",
+            webRefreshToken=if(cookies==null || cookies==a.cookies) a.webRefreshToken else "",
+            revision=UUID.randomUUID().toString())
+        // Use the backup validator for edited records as well as imported files.
+        BackupCodec.decode(BackupCodec.json.encodeToString(AccountBackup.serializer(),AccountBackup(accounts=listOf(next))))
+        commit(before.copy(accounts=before.accounts.map {if(it.mid==mid) next else it}))
+    }
+    suspend fun restore(backup: AccountBackup,conflict: ImportConflict,restoreBindings: Boolean) = mutex.withLock {
+        val validated=BackupCodec.decode(BackupCodec.json.encodeToString(AccountBackup.serializer(),backup))
+        commit(BackupCodec.merge(mutable.value,validated,conflict,restoreBindings))
+    }
+    suspend fun move(mid: Long,delta: Int) = mutex.withLock {
+        val s=mutable.value;val list=s.accounts.toMutableList();val index=list.indexOfFirst {it.mid==mid}
+        require(index>=0) {"账号不存在"}
+        val target=(index+delta).coerceIn(0,list.lastIndex)
+        java.util.Collections.swap(list,index,target)
+        commit(s.copy(accounts=list.mapIndexed {i,a -> a.copy(sortOrder=i.toLong())}))
+    }
+    suspend fun removeMany(mids: Set<Long>) = mutex.withLock {
+        val s=mutable.value;val rest=s.accounts.filterNot {it.mid in mids}
+        commit(s.copy(accounts=rest,activeMid=s.activeMid?.takeUnless {it in mids} ?: rest.firstOrNull()?.mid,
+            purposes=s.purposes.filterValues {it !in mids}))
+    }
+    suspend fun setPurpose(purpose: String,mid: Long?) = mutex.withLock {
+        require(purpose in setOf("RECOMMENDATION","WATCH_HISTORY","PLAYBACK")) {"用途无效"}
+        val s=mutable.value
+        require(mid==null || s.accounts.any {it.mid==mid}) {"账号不存在"}
+        commit(s.copy(purposes=if(mid==null) s.purposes-purpose else s.purposes+(purpose to mid)))
+    }
+    suspend fun markWebState(mid: Long,revision: String,status: String) = mutex.withLock {
+        val s=mutable.value
+        if(s.accounts.none {it.mid==mid && it.revision==revision}) return@withLock
+        commit(s.copy(accounts=s.accounts.map {if(it.mid==mid) it.copy(webState=status) else it}))
+    }
+    suspend fun markAppState(mid: Long,revision: String,credentialId: String,status: String) = mutex.withLock {
+        val s=mutable.value
+        if(s.accounts.none {it.mid==mid && it.revision==revision}) return@withLock
+        commit(s.copy(accounts=s.accounts.map {if(it.mid==mid) it.copy(appCredentials=it.appCredentials.map {c ->if(c.credentialId==credentialId) c.copy(state=status) else c}) else it}))
+    }
+    suspend fun useWebSession(mid: Long,revision: String,index: Int) = mutex.withLock {
+        val s=mutable.value;val a=s.accounts.single {it.mid==mid}
+        check(a.revision==revision) {"凭据已变化"}
+        val selected=a.webSessions[index]
+        val archived=(a.webSessions.filterIndexed {i,_ ->i!=index}+WebSession(a.cookies,a.webRefreshToken,a.source)).distinctBy {it.cookies}
+        val updated=a.copy(cookies=selected.cookies,webRefreshToken=selected.refreshToken,source=selected.source,
+            webSessions=archived,webState="未验证",revision=UUID.randomUUID().toString())
+        commit(s.copy(accounts=s.accounts.map {if(it.mid==mid) updated else it}))
     }
 }

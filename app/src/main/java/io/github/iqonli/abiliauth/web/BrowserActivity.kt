@@ -52,14 +52,30 @@ class BrowserActivity: ComponentActivity() {
                         view=this
                         settings.javaScriptEnabled=true;settings.domStorageEnabled=true
                         settings.userAgentString=DESKTOP_UA;settings.useWideViewPort=true;settings.loadWithOverviewMode=true
+                        settings.setSupportMultipleWindows(true);settings.javaScriptCanOpenWindowsAutomatically=true
                         settings.builtInZoomControls=true;settings.displayZoomControls=false
                         settings.allowFileAccess=false;settings.allowContentAccess=false
                         webViewClient=object: WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView,request: WebResourceRequest): Boolean = request.url.scheme !in listOf("https","http")
+                            override fun shouldOverrideUrlLoading(view: WebView,request: WebResourceRequest): Boolean {
+                                if(request.url.scheme in listOf("https","http")) return false
+                                openExternal(request.url.toString());return true
+                            }
                             override fun onPageFinished(view: WebView,url: String) { address=url }
                             override fun onReceivedError(view: WebView,request: WebResourceRequest,error: WebResourceError) { if(request.isForMainFrame) message="网页加载失败" }
                         }
-                        webChromeClient=object: WebChromeClient() { override fun onProgressChanged(view: WebView,value: Int) { progress=value } }
+                        webChromeClient=object: WebChromeClient() {
+                            override fun onCreateWindow(web: WebView,dialog: Boolean,userGesture: Boolean,result: android.os.Message): Boolean {
+                                val popup=WebView(this@BrowserActivity)
+                                popup.webViewClient=object: WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(v: WebView,request: WebResourceRequest): Boolean {
+                                        val url=request.url
+                                        if(url.scheme in listOf("https","http")) view?.loadUrl(url.toString()) else openExternal(url.toString())
+                                        v.post {v.destroy()};return true
+                                    }
+                                }
+                                (result.obj as WebView.WebViewTransport).webView=popup;result.sendToTarget();return true
+                            }
+                            override fun onProgressChanged(view: WebView,value: Int) { progress=value } }
                         val cookies=CookieManager.getInstance();cookies.setAcceptCookie(true)
                         cookies.removeAllCookies {
                             WebStorage.getInstance().deleteAllData();clearCache(true);clearHistory()
@@ -93,6 +109,17 @@ class BrowserActivity: ComponentActivity() {
                     }) { Text("复制") }})
             }
         } }
+    }
+    private fun openExternal(raw: String) {
+        try {
+            val target=if(raw.startsWith("intent:")) Intent.parseUri(raw,Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW,android.net.Uri.parse(raw))
+            target.addCategory(Intent.CATEGORY_BROWSABLE);target.component=null;target.selector=null
+            try {startActivity(target)} catch(e: android.content.ActivityNotFoundException) {
+                val fallback=target.getStringExtra("browser_fallback_url")
+                if(fallback?.startsWith("https://")==true) view?.loadUrl(fallback)
+                else android.widget.Toast.makeText(this,"未找到可打开的应用",android.widget.Toast.LENGTH_SHORT).show()
+            }
+        } catch(_: Exception) {android.widget.Toast.makeText(this,"无法打开外部应用",android.widget.Toast.LENGTH_SHORT).show()}
     }
     override fun onDestroy() { view?.stopLoading();view?.destroy();view=null;super.onDestroy() }
 }

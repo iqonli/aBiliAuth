@@ -28,3 +28,5 @@ per-login network sessions, multi-platform credentials, encrypted atomic persist
 desktop WebView capture, and account-only transfer reception.
 
 Third-party libraries keep their own licenses. Their Maven coordinates are in app/build.gradle.kts.
+
+0.2.1 additionally adapts BiliPai OfficialQrAuthorizationService.kt, BilibiliLoginQr.kt and TvQrConfirmationPolicy.kt at the same pinned commit. Endpoint sequence and signed form fields are retained. Changes: selected-account callback, complete credential matching, multi-platform signing dispatch, concise messages, and a Retrofit JSON adapter.
