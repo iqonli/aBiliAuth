@@ -133,7 +133,11 @@ class AccountDataActivity: ComponentActivity() {
                                     }
                                     2 -> {
                                         a.appCredentials.forEachIndexed {i,c ->
-                                            Text(c.platform,style=MaterialTheme.typography.h6)
+                                            Text(c.alias.ifBlank {c.platform},style=MaterialTheme.typography.h6)
+                                            Row {
+                                                TextButton(onClick={work {repo.credentialMetadata(a.mid,c.credentialId,setDefault=true)}}) {Text(if(a.defaultAppCredentialId==c.credentialId) "默认凭据" else "设为默认")}
+                                                TextButton(onClick={editor=EditPayload(a.mid,a.revision,"alias:"+c.credentialId,c.alias)}) {Text("备注")}
+                                            }
                                             SecretRow("access_token","",c.accessToken,{copy(c.accessToken)},
                                                 edit={editor=EditPayload(a.mid,a.revision,"app:$i",BackupCodec.json.encodeToString(AppCredential.serializer(),c))},
                                                 delete={work {repo.editCredentials(a.mid,a.revision,apps=a.appCredentials.filterIndexed {index,_ -> index!=i})}})
@@ -190,6 +194,7 @@ class AccountDataActivity: ComponentActivity() {
                 AlertDialog(onDismissRequest={editor=null},title={Text("编辑凭据")},text={OutlinedTextField(raw,{raw=it},modifier=Modifier.fillMaxWidth().heightIn(max=380.dp),label={Text(if(edit.kind=="merge") "Cookie Header 或 Cookie JSON" else "JSON")})},confirmButton={TextButton(onClick={work {
                     val a=repo.state.value.accounts.single {it.mid==edit.mid}
                     when {
+                        edit.kind.startsWith("alias:") -> repo.credentialMetadata(a.mid,edit.kind.substringAfter(':'),alias=raw)
                         edit.kind=="cookies" -> repo.editCredentials(a.mid,edit.revision,cookies=BackupCodec.json.decodeFromString(ListSerializer(CookieRecord.serializer()),raw))
                         edit.kind=="merge" -> {
                             val cookies=when {raw.trim().startsWith("[") -> BackupCodec.json.decodeFromString(ListSerializer(CookieRecord.serializer()),raw);else -> parseCookieHeader(raw)}

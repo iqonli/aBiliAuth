@@ -45,3 +45,7 @@ Binary Eye CameraActivity 相机帧解码源码已适配为内置扫描器；二
 ## 0.2.4
 
 普通主分支构建和发布工作流统一使用上传的 iqonli-1 Secrets，构建后用 apksigner 验证 APK 签名。PR 不使用签名密钥。未本地构建，交由 GitHub Actions 验证。
+
+## 0.3.0
+
+新增 OAuthReturnPolicyTest 和 CredentialSelectionTest。未本地构建或测试，交由 GitHub Actions。QQ WebView 页面、QQ App 返回行为需设备验收；HTTPS 回调是否直达应用取决于 Android 支持链接设置。登录、极验、密码风控及授权端点序列保持既有上游实现。

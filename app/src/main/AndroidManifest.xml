@@ -6,7 +6,7 @@
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
-        <activity android:name=".web.BrowserActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:process=":browser" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".web.BrowserActivity" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden" android:process=":browser" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".web.CaptchaActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:process=":captcha" android:exported="false" />
         <activity android:name=".authorization.QrAuthorizationActivity" android:exported="false" />
         <activity android:name=".ui.AccountDataActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
@@ -14,5 +14,9 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
         <activity android:name=".scanner.BinaryEyeScannerActivity" android:exported="false" />
+        <activity android:name=".web.OAuthReturnActivity" android:process=":browser" android:exported="true" android:label="aBiliAuth QQ 登录">
+            <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" android:host="passport.bilibili.com" android:path="/pc/passport/snsLogin" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
+        </activity>
     </application>
 </manifest>

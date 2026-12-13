@@ -4,6 +4,17 @@
 
 许可证：**GPL-3.0-only**。上游提交及来源见 [NOTICE.md](NOTICE.md)。
 
+## 0.3.0 功能收尾
+
+- QQ OAuth 弹窗保留完整 WebView，允许第三方 Cookie；QQ 域名使用移动 UA。
+- QQ 授权回调接回原浏览会话，不清理登录 Cookie；校验本次登录 csrf_state。
+- Android 12+ 如仍进入默认浏览器，在网页登录页点“接收 QQ 回调”，在系统中允许此应用打开 passport.bilibili.com 的受支持链接。应用无法自行验证不属于自己的域名，也不会更改系统默认浏览器。
+- 同时提供浏览器分享链接到 aBiliAuth 和“粘贴回调”入口；已被外部浏览器消费的单次授权 code 不能当成持久凭据恢复。
+- APP 凭据支持备注、默认选择；默认凭据过期时选择有效备用项。失败后可换凭据重新读取授权请求，仍需确认授权。
+- 二维码图片识别统一使用内置 Binary Eye 引擎。
+- 明文全部凭据备份保留默认凭据和备注；更新凭据模式保留已有的其他 Token 和历史 WEB 会话。
+- SDK 35、iqonli-1 签名与已有登录/极验/密码风控协议保持不变。
+
 ## 0.2.4 更新
 
 向 main/master 推送或手动运行 Build APK，会读取 ABILI_KEYSTORE_BASE64、ABILI_STORE_PASSWORD、ABILI_KEY_ALIAS、ABILI_KEY_PASSWORD，使用上传的 iqonli-1 签名库构建 Release APK。下载附件 aBiliAuth-iqonli-1。PR 仅检查调试构建，不使用发布密钥。Signed Release 使用同一份签名。

@@ -44,7 +44,10 @@ object BackupCodec {
             val old=result[incoming.mid]
             if(old!=null && conflict==ImportConflict.SKIP) return@forEach
             var a=incoming.copy(revision=UUID.randomUUID().toString(),webState=if(incoming.cookies.isEmpty()) "未添加" else "未验证",appCredentials=incoming.appCredentials.map {it.copy(state="未验证")})
-            if(old!=null && conflict==ImportConflict.KEEP_METADATA) a=a.copy(alias=old.alias,note=old.note,createdAt=old.createdAt,sortOrder=old.sortOrder)
+            if(old!=null && conflict==ImportConflict.KEEP_METADATA) a=a.copy(alias=old.alias,note=old.note,createdAt=old.createdAt,sortOrder=old.sortOrder,
+                defaultAppCredentialId=old.defaultAppCredentialId,
+                appCredentials=old.appCredentials.filter {c ->incoming.appCredentials.none {it.platform==c.platform && it.accessToken==c.accessToken}}+a.appCredentials,
+                webSessions=(old.webSessions+a.webSessions+listOf(WebSession(old.cookies,old.webRefreshToken,old.source))).filter {it.cookies.isNotEmpty()}.distinctBy {it.cookies})
             result[a.mid]=a
         }
         val accounts=result.values.sortedWith(compareBy<BiliAccount> {it.sortOrder}.thenBy {it.mid})

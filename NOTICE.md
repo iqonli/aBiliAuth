@@ -44,3 +44,5 @@ Repository: https://github.com/markusfisch/zxing-cpp
 Tag object: b1aa062d05c4168afa65ae10f1b63676224b32c9
 QR enum adapted to BarcodeFormat.QR_CODE.
 Binary Eye source integration remains unchanged.
+
+0.3.0: browser window/callback integration and credential selection are aBiliAuth integration code. BiliPai login, CAPTCHA, password risk verification and OfficialQrAuthorizationService request sequence are retained; Binary Eye decoder provenance and license above remain applicable.

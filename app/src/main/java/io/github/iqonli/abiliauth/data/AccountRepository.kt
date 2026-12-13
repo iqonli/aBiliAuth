@@ -28,6 +28,7 @@ class AccountRepository(private val disk: AccountPersistence) {
             alias = old.alias, note = old.note, createdAt = old.createdAt, sortOrder = old.sortOrder,
             name = account.name.ifBlank { old.name }, face = account.face.ifBlank { old.face },
             lastUsedAt = old.lastUsedAt,
+            defaultAppCredentialId=old.defaultAppCredentialId,
             webSessions = if(account.cookies.isNotEmpty() && old.cookies.isNotEmpty() && old.cookies!=account.cookies)
                 (old.webSessions+WebSession(old.cookies,old.webRefreshToken,old.source)).distinctBy {it.cookies} else old.webSessions,
             cookies = if (account.cookies.isEmpty()) old.cookies else account.cookies,
@@ -112,5 +113,12 @@ class AccountRepository(private val disk: AccountPersistence) {
         val updated=a.copy(cookies=selected.cookies,webRefreshToken=selected.refreshToken,source=selected.source,
             webSessions=archived,webState="未验证",revision=UUID.randomUUID().toString())
         commit(s.copy(accounts=s.accounts.map {if(it.mid==mid) updated else it}))
+    }
+    suspend fun credentialMetadata(mid: Long,id: String,alias: String?=null,setDefault: Boolean=false) = mutex.withLock {
+        val state=mutable.value;val account=state.accounts.single {it.mid==mid}
+        require(account.appCredentials.any {it.credentialId==id}) {"凭据不存在"}
+        val next=account.copy(defaultAppCredentialId=if(setDefault) id else account.defaultAppCredentialId,
+            appCredentials=account.appCredentials.map {if(it.credentialId==id && alias!=null) it.copy(alias=alias.trim()) else it})
+        commit(state.copy(accounts=state.accounts.map {if(it.mid==mid) next else it}))
     }
 }
