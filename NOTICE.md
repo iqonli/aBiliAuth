@@ -24,7 +24,7 @@ lib/utils/accounts.dart, lib/utils/accounts/account.dart.
 No Flutter/Dart source is included in this Android application.
 
 Changes include: independent application package, Material 2 interface, store-only login,
-per-login network sessions, multi-platform credentials, encrypted atomic persistence,
+per-login network sessions, multi-platform credentials, plaintext atomic persistence with a legacy encrypted reader,
 desktop WebView capture, and account-only transfer reception.
 
 Third-party libraries keep their own licenses. Their Maven coordinates are in app/build.gradle.kts.
@@ -36,7 +36,7 @@ Repository: https://github.com/markusfisch/BinaryEye
 Commit: f04caa75ec682974d32dbd5c24215121a9a35fea
 Copyright (c) Markus Fisch. MIT license: third_party/binaryeye/LICENSE.
 BinaryEyeDecoder adapts CameraActivity.analyzeImage and ReaderOptions. CameraX preview/lifecycle binding follows the same CameraActivity implementation. The exact upstream CameraActivity is retained at third_party/binaryeye/CameraActivity.kt.upstream. Adaptations: full-frame QR scanning, local Activity result, MD2 controls; preferences, history, network forwarding and automatic URL actions omitted.
-ZXing-C++ Android wrapper uses the same upstream dependency as Binary Eye: com.github.markusfisch:zxing-cpp:v3.2.2.0 (repository commit 7b66cf206ae1dae5b6a2c4923ed2c8f8a8bf06c9, Apache-2.0). No Binary Eye installation is required.
+ZXing-C++ Android wrapper: com.github.markusfisch:zxing-cpp:v3.0.2.0, Apache-2.0. This compatible version is pinned for compileSdk 35. No Binary Eye installation is required.
 
 Compatibility fix:
 ZXing-C++ Android dependency pinned to v3.0.2.0.
@@ -46,3 +46,5 @@ QR enum adapted to BarcodeFormat.QR_CODE.
 Binary Eye source integration remains unchanged.
 
 0.3.0: browser window/callback integration and credential selection are aBiliAuth integration code. BiliPai login, CAPTCHA, password risk verification and OfficialQrAuthorizationService request sequence are retained; Binary Eye decoder provenance and license above remain applicable.
+
+0.4.0: MD2 account center, field/JSON credential editor, optional offline import, QQ page control assist and credential merge fixes are aBiliAuth code. Network connection pools are shared; Cookie jars remain per login. LoginEngine, captcha/risk protocols, transfer crypto and official QR authorization protocol files are unchanged. Coil Compose 2.7.0 (Apache-2.0, https://github.com/coil-kt/coil) loads account avatars.

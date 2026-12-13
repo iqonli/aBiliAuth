@@ -30,7 +30,7 @@ class BinaryEyeScannerActivity: ComponentActivity() {
     private val executor=Executors.newSingleThreadExecutor()
     private val completed=AtomicBoolean(false)
     private var provider: ProcessCameraProvider?=null
-    private var camera: Camera?=null
+    private var camera by mutableStateOf<Camera?>(null)
     private var allowed by mutableStateOf(false)
     private var error by mutableStateOf("")
     private val permission=registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -43,6 +43,8 @@ class BinaryEyeScannerActivity: ComponentActivity() {
         setContent {AuthTheme {
             var torch by remember {mutableStateOf(false)}
             var zoom by remember {mutableStateOf(1f)}
+            var maximum by remember {mutableStateOf(1f)}
+            LaunchedEffect(camera) {maximum=camera?.cameraInfo?.zoomState?.value?.maxZoomRatio?.coerceAtMost(10f) ?: 1f}
             Scaffold(modifier=Modifier.systemBarsPadding(),topBar={TopAppBar(title={Text("扫码")},navigationIcon={TextButton(onClick={finish()}){Text("取消",color=MaterialTheme.colors.onPrimary)}})}) {padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     if(error.isNotBlank()) Text(error,modifier=Modifier.padding(16.dp))
@@ -51,7 +53,7 @@ class BinaryEyeScannerActivity: ComponentActivity() {
                     }) else Button(onClick={permission.launch(Manifest.permission.CAMERA)}){Text("允许使用相机")}
                     Row(Modifier.fillMaxWidth().padding(16.dp)) {
                         TextButton(onClick={torch=!torch;camera?.cameraControl?.enableTorch(torch)}){Text(if(torch) "关闭补光" else "补光")}
-                        Slider(zoom,{value ->zoom=value;camera?.cameraControl?.setZoomRatio(value)},valueRange=1f..4f,modifier=Modifier.weight(1f))
+                        Slider(zoom,{value ->zoom=value;camera?.cameraControl?.setZoomRatio(value.coerceAtMost(maximum))},valueRange=1f..maximum.coerceAtLeast(1.01f),enabled=maximum>1f,modifier=Modifier.weight(1f))
                     }
                 }
             }

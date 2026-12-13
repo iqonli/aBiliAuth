@@ -80,23 +80,14 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
         retry=null;mutable.update { it.copy(saved=true,qrStatus="登录成功",notice="已保存 ${account.displayName}") }
     }
     private suspend fun validateAll(candidate: LoginCandidate): BiliAccount {
-        val account=if(candidate.cookies.any { it.name=="SESSDATA" }) validateCandidate(candidate) else validateApp(candidate)
-        candidate.apps.forEach { app -> validateApp(LoginCandidate(emptyList(),listOf(app),account.mid)) }
-        return account
+        val hasWeb=candidate.cookies.any {it.name=="SESSDATA"}
+        val account=if(hasWeb) validateCandidate(candidate) else validateApp(candidate)
+        (if(hasWeb) candidate.apps else candidate.apps.drop(1)).forEach {app ->validateAppCredential(app,account.mid)}
+        return account.copy(appCredentials=account.appCredentials.map {it.copy(state="已验证")})
     }
     private suspend fun validateApp(candidate: LoginCandidate): BiliAccount {
         val app=candidate.apps.firstOrNull() ?: throw LoginFailure("凭据为空")
-        val params=mapOf("access_key" to app.accessToken,"ts" to AppSignUtils.getTimestamp().toString())
-        val signed=when(app.platform) {
-            "tv" -> AppSignUtils.signForTvApi(params)
-            "android_hd" -> AppSignUtils.signForAndroidHdLogin(params)
-            "android" -> AppSignUtils.signForAndroidEncodedApi(params)
-            "android64" -> AppSignUtils.signForAndroid64Login(params)
-            else -> throw LoginFailure("Token 平台无效")
-        }
-        val d=LoginHttp().api.get("https://passport.bilibili.com/api/oauth2/info",signed).json().checked()
-        val mid=d.num("mid")
-        if(mid<=0 || (candidate.mid!=null && candidate.mid!=mid)) throw LoginFailure("Token UID 不一致")
+        val mid=validateAppCredential(app,candidate.mid)
         return BiliAccount(mid,candidate.name,appCredentials=candidate.apps,source=candidate.source,webState="未添加")
     }
     fun qr(mode: String,activate: Boolean=false) = action {
@@ -151,6 +142,24 @@ class AuthViewModel(application: Application): AndroidViewModel(application) {
     fun manualApp(mid: String,token: String,refresh: String,platform: String,activate: Boolean) = action {
         if(token.isBlank()) throw LoginFailure("Token 为空")
         store(LoginCandidate(emptyList(),listOf(AppCredential(platform,token.trim(),refresh.trim())),mid.toLongOrNull(),source="APP 凭据导入"),activate)
+    }
+    fun saveUnverified(raw: String,platform: String,activate: Boolean)=action {
+        val candidates=CredentialImport.parse(raw,platform)
+        val accounts=candidates.map {c ->
+            val mid=c.mid ?: c.cookies.find {it.name=="DedeUserID"}?.value?.toLongOrNull()
+                ?: throw LoginFailure("未验证保存需要 UID 或 DedeUserID")
+            require(mid>0) {"UID 无效"}
+            BiliAccount(mid,c.name,c.face,cookies=c.cookies,appCredentials=c.apps,webRefreshToken=c.webRefreshToken,source="手动保存",webState="未验证")
+        }
+        repository.restore(io.github.iqonli.abiliauth.data.AccountBackup(accounts=accounts),io.github.iqonli.abiliauth.data.ImportConflict.KEEP_METADATA,false)
+        if(activate) accounts.lastOrNull()?.let {repository.activate(it.mid)}
+        mutable.update {it.copy(saved=true,notice="已保存 ${accounts.size} 个账号")}
+    }
+    fun saveAppUnverified(mid: String,token: String,refresh: String,platform: String,activate: Boolean)=action {
+        val uid=mid.toLongOrNull() ?: throw LoginFailure("未验证保存需要 UID")
+        require(uid>0 && token.isNotBlank()) {"UID 或 Token 为空"}
+        repository.save(BiliAccount(uid,appCredentials=listOf(AppCredential(platform,token,refresh)),webState="未添加",source="手动保存"),activate)
+        mutable.update {it.copy(saved=true,notice="已保存")}
     }
     fun beginTransfer() = action {
         receiver=TransferReceiver();mutable.update { it.copy(transferText=receiver!!.requestText) }

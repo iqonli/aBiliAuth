@@ -13,6 +13,8 @@ class NetworkIsolationTest {
         val server=MockWebServer();server.start()
         try {
             val a=LoginHttp();val b=LoginHttp()
+            assertSame(a.client.connectionPool,b.client.connectionPool)
+            assertNotSame(a.client.cookieJar,b.client.cookieJar)
             server.enqueue(MockResponse().addHeader("Set-Cookie","SESSDATA=account-a; Path=/").setBody("{\"code\":0}"))
             a.api.get(server.url("/login").toString());server.takeRequest()
             server.enqueue(MockResponse().setBody("{\"code\":0}"))

@@ -14,6 +14,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class StorageException : Exception("账号数据读取失败")
+/** Compatibility reader for pre-0.2.2 installs. Current writes use PlainAccountFile. */
 class EncryptedAccountFile(context: Context) : AccountPersistence {
     private val file = AtomicFile(File(context.filesDir, "accounts.v1.enc"))
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }

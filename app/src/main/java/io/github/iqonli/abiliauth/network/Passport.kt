@@ -19,10 +19,13 @@ const val PASSPORT = "https://passport.bilibili.com/"
 const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 const val APP_UA = "Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android mobi_app/android_hd build/2001100 channel/master"
 
+private val passportJson=Json {ignoreUnknownKeys=true}
+private val baseHttp=OkHttpClient.Builder().connectTimeout(20,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).build()
+
 /** Each login owns its jar. No credentials are read from the active account. */
 class LoginHttp {
     private val jar = mutableListOf<Cookie>()
-    val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(20,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS)
+    val client: OkHttpClient = baseHttp.newBuilder()
         .cookieJar(object : CookieJar {
             override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(jar) {
                 cookies.forEach { fresh -> jar.removeAll { it.name == fresh.name && it.domain == fresh.domain && it.path == fresh.path }; jar.add(fresh) }
@@ -36,7 +39,7 @@ class LoginHttp {
             }.build())
         }.build()
     val api: PassportApi = Retrofit.Builder().baseUrl(PASSPORT).client(client)
-        .addConverterFactory(Json { ignoreUnknownKeys=true }.asConverterFactory("application/json".toMediaType())).build().create(PassportApi::class.java)
+        .addConverterFactory(passportJson.asConverterFactory("application/json".toMediaType())).build().create(PassportApi::class.java)
     fun cookies(): List<io.github.iqonli.abiliauth.data.CookieRecord> = synchronized(jar) {
         jar.map { io.github.iqonli.abiliauth.data.CookieRecord(it.name,it.value,it.domain,it.path,if(it.persistent) it.expiresAt else null,it.secure,it.httpOnly,it.hostOnly) }
     }

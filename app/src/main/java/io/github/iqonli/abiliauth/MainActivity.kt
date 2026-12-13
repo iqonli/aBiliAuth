@@ -11,8 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
-import com.google.zxing.*
-import com.google.zxing.common.HybridBinarizer
 import io.github.iqonli.abiliauth.scanner.ScanContract
 import io.github.iqonli.abiliauth.data.CookieRecord
 import io.github.iqonli.abiliauth.login.CaptchaAnswer
@@ -64,7 +62,6 @@ class MainActivity: ComponentActivity() {
                 contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it,null,options) }
                 options.inSampleSize=(maxOf(options.outWidth,options.outHeight)/1600).coerceAtLeast(1);options.inJustDecodeBounds=false
                 val bitmap=contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it,null,options) } ?: error("图片无效")
-                val pixels=IntArray(bitmap.width*bitmap.height);bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
                 try { io.github.iqonli.abiliauth.scanner.BinaryEyeDecoder.decodeBitmap(bitmap) } finally { bitmap.recycle() }
             };vm.receiveTransfer(raw,activate) } catch(_: Exception) { vm.message("未识别到二维码") }
         }

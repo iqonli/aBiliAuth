@@ -3,6 +3,8 @@ package io.github.iqonli.abiliauth.ui
 
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import androidx.compose.ui.draw.clip
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -26,123 +28,123 @@ import com.google.zxing.qrcode.QRCodeWriter
 import io.github.iqonli.abiliauth.data.BiliAccount
 
 private val modes=listOf("tv" to "TV 扫码","hd" to "HD 扫码","web" to "WEB 扫码","password" to "账号密码","sms" to "短信验证码","browser" to "网页登录","cookie" to "Cookie / JSON","app" to "APP 凭据","transfer" to "BiliPai 迁移")
-
+private enum class RootRoute { ACCOUNTS, LOGIN, SETTINGS }
 @Composable
 fun AuthApp(vm: AuthViewModel,browser: (Boolean)->Unit,importFile: (Boolean,String)->Unit,scan: (Boolean)->Unit,image: (Boolean)->Unit) {
     val context=LocalContext.current
-    val state by vm.accounts.collectAsState()
-    val ui by vm.ui.collectAsState()
-    var page by rememberSaveable { mutableStateOf("accounts") }
-    var selectedMid by rememberSaveable { mutableStateOf<Long?>(null) }
-    var mode by rememberSaveable { mutableStateOf("") }
-    var query by rememberSaveable { mutableStateOf("") }
-    var activate by rememberSaveable { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<BiliAccount?>(null) }
-    var editing by remember { mutableStateOf<BiliAccount?>(null) }
-    val snackbar=remember { SnackbarHostState() }
-    SideEffect { vm.activateQr=activate }
-    fun back() { if(page=="login") vm.resetLogin();mode="";page="accounts";selectedMid=null }
-    BackHandler(enabled=page!="accounts") { back() }
-    LaunchedEffect(ui.notice,ui.saved) {
-        if(ui.saved) { mode="";page="accounts";selectedMid=null }
-        if(ui.notice.isNotBlank()) snackbar.showSnackbar(ui.notice)
-    }
-    Scaffold(
-        modifier=Modifier.fillMaxSize().systemBarsPadding().imePadding(),
-        snackbarHost={ SnackbarHost(snackbar) },
-        topBar={TopAppBar(title={ Text(when(page) { "login" -> modes.find { it.first==mode }?.second ?: "添加账号";"detail" -> "账号详情";else -> "aBiliAuth" }) },navigationIcon=if(page!="accounts") {{IconButton(onClick={back()}) {Icon(Icons.Default.ArrowBack,contentDescription="返回")}}} else null,
-            actions={if(page=="accounts") TextButton(onClick={context.startActivity(Intent(context,io.github.iqonli.abiliauth.authorization.QrAuthorizationActivity::class.java))}) {Text("扫码",color=MaterialTheme.colors.onPrimary)};if(page=="accounts") TextButton(onClick={context.startActivity(Intent(context,AccountDataActivity::class.java))}) {Text("账号数据",color=MaterialTheme.colors.onPrimary)};if(page=="accounts") IconButton(onClick={page="about"}) {Icon(Icons.Default.Info,contentDescription="关于")}})},
-        floatingActionButton={if(page=="accounts" && ui.loaded) FloatingActionButton(onClick={ vm.resetLogin();activate=false;page="login" }) {Icon(Icons.Default.Add,contentDescription="添加账号")}}
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            if(ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if(ui.error.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text(ui.error,color=MaterialTheme.colors.error,modifier=Modifier.weight(1f))
-                TextButton(onClick={vm.clearMessage()}){Text("关闭")}
-            }
-            if(!ui.loaded) {
-                Column(Modifier.padding(24.dp)) {Text("正在读取账号");if(!ui.busy) Button(onClick={vm.load()}){Text("重试")}}
-            } else when(page) {
-                "accounts" -> {
-                    OutlinedTextField(query,{query=it},label={Text("搜索账号或 UID")},singleLine=true,modifier=Modifier.fillMaxWidth().padding(16.dp))
-                    val filtered=state.accounts.filter { query.isBlank() || it.displayName.contains(query,true) || it.name.contains(query,true) || it.mid.toString().contains(query) || it.note.contains(query,true) }
-                    if(filtered.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {Text(if(state.accounts.isEmpty()) "暂无账号" else "无匹配账号")}
-                    LazyColumn(contentPadding=PaddingValues(bottom=88.dp)) {
-                        items(filtered,key={it.mid}) { account ->
-                            Column(Modifier.fillMaxWidth().clickable {selectedMid=account.mid;page="detail"}.padding(horizontal=16.dp,vertical=12.dp)) {
+    val state by vm.accounts.collectAsState();val ui by vm.ui.collectAsState()
+    var route by rememberSaveable {mutableStateOf(RootRoute.ACCOUNTS)}
+    var mode by rememberSaveable {mutableStateOf("")};var query by rememberSaveable {mutableStateOf("")}
+    var activate by rememberSaveable {mutableStateOf(false)};var sorting by rememberSaveable {mutableStateOf("自定义")}
+    var sortMenu by remember {mutableStateOf(false)};var editing by remember {mutableStateOf<BiliAccount?>(null)}
+    var deleting by remember {mutableStateOf<BiliAccount?>(null)}
+    val snackbar=remember {SnackbarHostState()}
+    SideEffect {vm.activateQr=activate}
+    fun back() {if(route==RootRoute.LOGIN) vm.resetLogin();route=RootRoute.ACCOUNTS;mode=""}
+    BackHandler(route!=RootRoute.ACCOUNTS){back()}
+    LaunchedEffect(ui.saved,ui.notice) {if(ui.saved){route=RootRoute.ACCOUNTS;mode=""};if(ui.notice.isNotBlank()) snackbar.showSnackbar(ui.notice)}
+    fun openData(mid: Long?=null) {context.startActivity(Intent(context,AccountDataActivity::class.java).apply {mid?.let {putExtra("mid",it)}})}
+    Scaffold(modifier=Modifier.systemBarsPadding().imePadding(),backgroundColor=MaterialTheme.colors.background,
+        snackbarHost={SnackbarHost(snackbar)},
+        topBar={TopAppBar(backgroundColor=MaterialTheme.colors.surface,contentColor=MaterialTheme.colors.onSurface,elevation=0.dp,
+            title={Text(when(route){RootRoute.ACCOUNTS -> "aBiliAuth";RootRoute.SETTINGS -> "设置";RootRoute.LOGIN -> modes.find {it.first==mode}?.second ?: "添加账号"})},
+            navigationIcon=if(route!=RootRoute.ACCOUNTS) {{IconButton(onClick={back()}){Icon(Icons.Default.ArrowBack,"返回")}}} else null,
+            actions={if(route==RootRoute.ACCOUNTS) IconButton(onClick={route=RootRoute.SETTINGS}){Icon(Icons.Default.Settings,"设置")}})},
+        bottomBar={if(route==RootRoute.ACCOUNTS) BottomNavigation(backgroundColor=MaterialTheme.colors.surface,elevation=4.dp) {
+            BottomNavigationItem(true,{},icon={Icon(Icons.Default.AccountCircle,"账号")},label={Text("账号")})
+            BottomNavigationItem(false,{context.startActivity(Intent(context,io.github.iqonli.abiliauth.authorization.QrAuthorizationActivity::class.java))},icon={Icon(Icons.Default.CropFree,"扫码")},label={Text("扫码")})
+            BottomNavigationItem(false,{openData()},icon={Icon(Icons.Default.Folder,"数据")},label={Text("数据")})
+        }},floatingActionButton={if(route==RootRoute.ACCOUNTS && ui.loaded) ExtendedFloatingActionButton(text={Text("添加账号")},icon={Icon(Icons.Default.Add,null)},onClick={vm.resetLogin();activate=false;mode="";route=RootRoute.LOGIN})}
+    ) {padding ->Column(Modifier.fillMaxSize().padding(padding)) {
+        if(ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(ui.error.isNotBlank()) Surface(color=MaterialTheme.colors.error.copy(alpha=.08f),modifier=Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=8.dp)) {
+            Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {Text(ui.error,Modifier.weight(1f),color=MaterialTheme.colors.error);TextButton(onClick={vm.clearMessage()}){Text("关闭")}}
+        }
+        if(!ui.loaded) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {if(ui.busy) CircularProgressIndicator() else OutlinedButton(onClick={vm.load()}){Text("重新读取账号")}}
+        else when(route) {
+            RootRoute.ACCOUNTS -> {
+                Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {Text("账号",style=MaterialTheme.typography.h5);Text("${state.accounts.size} 个已保存",style=MaterialTheme.typography.caption,color=MaterialTheme.colors.onSurface.copy(alpha=.6f))}
+                    Box {IconButton(onClick={sortMenu=true}){Icon(Icons.Default.Sort,"排序")};DropdownMenu(sortMenu,{sortMenu=false}) {
+                        listOf("自定义","最近使用","添加时间","昵称","UID").forEach {v ->DropdownMenuItem(onClick={sorting=v;sortMenu=false}){Text(v)}}
+                    }}
+                }
+                OutlinedTextField(query,{query=it},singleLine=true,placeholder={Text("搜索昵称、备注或 UID")},leadingIcon={Icon(Icons.Default.Search,null)},modifier=Modifier.fillMaxWidth().padding(horizontal=20.dp))
+                val filtered=state.accounts.filter {query.isBlank() || it.displayName.contains(query,true) || it.name.contains(query,true) || it.note.contains(query,true) || it.mid.toString().contains(query)}
+                val accounts=when(sorting){"最近使用" ->filtered.sortedByDescending {it.lastUsedAt};"添加时间" ->filtered.sortedByDescending {it.createdAt};"昵称" ->filtered.sortedBy {it.displayName};"UID" ->filtered.sortedBy {it.mid};else ->filtered.sortedBy {it.sortOrder}}
+                if(accounts.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally) {Icon(Icons.Default.AccountCircle,null,Modifier.size(56.dp),tint=MaterialTheme.colors.primary.copy(alpha=.35f));Spacer(Modifier.height(16.dp));Text(if(state.accounts.isEmpty()) "尚未添加账号" else "没有匹配的账号")}}
+                LazyColumn(contentPadding=PaddingValues(start=20.dp,end=20.dp,top=16.dp,bottom=96.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    items(accounts,key={it.mid}) {a ->
+                        var menu by remember {mutableStateOf(false)}
+                        Card(elevation=1.dp,modifier=Modifier.fillMaxWidth().clickable {openData(a.mid)}) {
+                            Column(Modifier.padding(16.dp)) {
                                 Row(verticalAlignment=Alignment.CenterVertically) {
-                                    Text(account.displayName,style=MaterialTheme.typography.subtitle1,modifier=Modifier.weight(1f))
-                                    if(account.mid==state.activeMid) Text("当前账号",color=MaterialTheme.colors.primary,style=MaterialTheme.typography.caption)
+                                    Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colors.primary.copy(alpha=.1f)),contentAlignment=Alignment.Center) {
+                                        if(a.face.isNotBlank()) AsyncImage(a.face,a.displayName,modifier=Modifier.fillMaxSize()) else Text(a.displayName.take(1),style=MaterialTheme.typography.h6,color=MaterialTheme.colors.primary)
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {Text(a.displayName,style=MaterialTheme.typography.subtitle1);Text("UID ${a.mid}",style=MaterialTheme.typography.caption,color=MaterialTheme.colors.onSurface.copy(alpha=.65f))}
+                                    Box {IconButton(onClick={menu=true},modifier=Modifier.size(32.dp)){Icon(Icons.Default.MoreVert,"更多")};DropdownMenu(menu,{menu=false}) {
+                                        DropdownMenuItem(onClick={vm.activate(a.mid);menu=false}){Text("设为当前账号")}
+                                        DropdownMenuItem(onClick={editing=a;menu=false}){Text("编辑备注")}
+                                        DropdownMenuItem(onClick={openData(a.mid);menu=false}){Text("管理凭据")}
+                                        DropdownMenuItem(onClick={deleting=a;menu=false}){Text("删除账号",color=MaterialTheme.colors.error)}
+                                    }}
                                 }
-                                Text("UID ${account.mid}",style=MaterialTheme.typography.body2)
-                                Text("WEB ${account.webState}",style=MaterialTheme.typography.caption)
-                                Text(if(account.appCredentials.isEmpty()) "APP 未添加" else "APP ${account.appCredentials.joinToString(", ") {it.platform}}",style=MaterialTheme.typography.caption)
-                            };Divider()
-                        }
-                    }
-                }
-                "detail" -> {
-                    val account=state.accounts.find { it.mid==selectedMid }
-                    if(account==null) Text("账号不存在",modifier=Modifier.padding(16.dp)) else Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Text(account.displayName,style=MaterialTheme.typography.h5)
-                        Text("UID ${account.mid}")
-                        if(account.name.isNotBlank()) Text("昵称 ${account.name}")
-                        if(account.note.isNotBlank()) Text(account.note)
-                        Text("WEB ${account.webState}")
-                        Text("Cookie ${account.cookies.size} 项")
-                        Button(onClick={context.startActivity(Intent(context,AccountDataActivity::class.java).putExtra("mid",account.mid))}) {Text("管理凭据")}
-                        account.appCredentials.forEach { Text("APP ${it.platform}") }
-                        Text("来源 ${account.source}")
-                        Button(onClick={vm.activate(account.mid)},enabled=!ui.busy && account.mid!=state.activeMid) {Text(if(account.mid==state.activeMid) "当前账号" else "设为当前账号")}
-                        OutlinedButton(onClick={editing=account},enabled=!ui.busy) {Text("编辑备注")}
-                        OutlinedButton(onClick={vm.resetLogin();page="login";mode="";activate=false},enabled=!ui.busy) {Text("补充登录")}
-                        TextButton(onClick={deleting=account},enabled=!ui.busy) {Text("删除账号",color=MaterialTheme.colors.error)}
-                    }
-                }
-                "login" -> {
-                    if(mode.isBlank()) LazyColumn {items(modes) { (key,label) ->
-                        Row(Modifier.fillMaxWidth().clickable {mode=key;vm.prepareLogin(key)}.padding(20.dp),verticalAlignment=Alignment.CenterVertically) {Text(label,Modifier.weight(1f));Icon(Icons.Default.ChevronRight,contentDescription=null)};Divider()
-                    }} else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        TextButton(onClick={vm.resetLogin();mode=""}){Text("其他登录方式")}
-                        Row(verticalAlignment=Alignment.CenterVertically) {Checkbox(activate,{activate=it},enabled=!ui.busy);Text("设为当前账号")}
-                        if(ui.riskPhone.isNotEmpty()) RiskForm(vm,ui.riskPhone,ui.busy,activate) else when(mode) {
-                            "tv","hd","web" -> {
-                                if(ui.qrUrl.isNotBlank()) QrImage(ui.qrUrl)
-                                Text(ui.qrStatus)
-                                Button(onClick={vm.resetLogin();vm.qr(mode,activate)},enabled=!ui.busy){Text("刷新二维码")}
-                            }
-                            "password" -> PasswordForm(vm,ui.busy,activate)
-                            "sms" -> SmsForm(vm,ui.busy,ui.smsSent,activate)
-                            "browser" -> Button(onClick={browser(activate)},enabled=!ui.busy){Text("打开网页登录")}
-                            "cookie" -> ImportForm(vm,ui.busy,activate,importFile)
-                            "app" -> AppForm(vm,ui.busy,activate)
-                            "transfer" -> {
-                                if(ui.transferText.isNotBlank()) QrImage(ui.transferText)
-                                Text("使用 BiliPai 扫描接收码")
-                                Button(onClick={scan(activate)},enabled=!ui.busy && ui.transferText.isNotBlank()){Text("扫描传输码")}
-                                OutlinedButton(onClick={image(activate)},enabled=!ui.busy && ui.transferText.isNotBlank()){Text("从图片识别")}
-                                var raw by remember {mutableStateOf("")}
-                                Field(raw,{raw=it},"传输内容",singleLine=false)
-                                OutlinedButton(onClick={vm.receiveTransfer(raw,activate)},enabled=!ui.busy && raw.isNotBlank()){Text("接收")}
-                                TextButton(onClick={vm.beginTransfer()},enabled=!ui.busy){Text("重新生成接收码")}
+                                Spacer(Modifier.height(14.dp))
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    AccountBadge("WEB ${a.webState}")
+                                    AccountBadge("APP ${a.appCredentials.size} 组")
+                                    if(a.mid==state.activeMid) AccountBadge("当前账号",true)
+                                }
+                                if(a.note.isNotBlank()){Spacer(Modifier.height(10.dp));Text(a.note,style=MaterialTheme.typography.body2,maxLines=2,color=MaterialTheme.colors.onSurface.copy(alpha=.65f))}
                             }
                         }
                     }
                 }
-                "about" -> Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Text("aBiliAuth 0.3.0",style=MaterialTheme.typography.h5)
-                    Text("GPL-3.0-only")
-                    Text("基于 BiliPai 登录实现，参考 PiliPlus 账号管理。")
-                    Text("github.com/iqonli/aBiliAuth")
+            }
+            RootRoute.LOGIN -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                if(mode.isBlank()) {
+                    Text("选择登录方式",style=MaterialTheme.typography.h5)
+                    modes.chunked(2).forEach {pair ->Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {pair.forEach {(key,label) ->
+                        Card(elevation=1.dp,modifier=Modifier.weight(1f).clickable {mode=key;vm.prepareLogin(key)}) {Column(Modifier.padding(18.dp)) {Icon(if(key in listOf("tv","hd","web")) Icons.Default.CropFree else if(key=="browser") Icons.Default.Language else Icons.Default.VpnKey,null,tint=MaterialTheme.colors.primary);Spacer(Modifier.height(12.dp));Text(label)}}
+                    };if(pair.size==1) Spacer(Modifier.weight(1f))}}
+                } else {
+                    TextButton(onClick={vm.resetLogin();mode=""}){Text("其他登录方式")}
+                    if(ui.riskPhone.isNotBlank()) RiskForm(vm,ui.riskPhone,ui.busy,activate) else Card(elevation=0.dp) {Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        when(mode) {
+                            "tv","hd","web" ->{if(ui.qrUrl.isNotBlank()) QrImage(ui.qrUrl);Text(ui.qrStatus);OutlinedButton(onClick={vm.resetLogin();vm.qr(mode,activate)},enabled=!ui.busy){Text("刷新二维码")}}
+                            "password" ->PasswordForm(vm,ui.busy,activate)
+                            "sms" ->SmsForm(vm,ui.busy,ui.smsSent,activate)
+                            "browser" ->Button(onClick={browser(activate)},enabled=!ui.busy,modifier=Modifier.fillMaxWidth()){Text("打开网页登录")}
+                            "cookie" ->ImportForm(vm,ui.busy,activate,importFile)
+                            "app" ->AppForm(vm,ui.busy,activate)
+                            "transfer" ->{if(ui.transferText.isNotBlank()) QrImage(ui.transferText);Text("使用 BiliPai 扫描接收码");Button(onClick={scan(activate)},enabled=!ui.busy){Text("扫描传输码")};OutlinedButton(onClick={image(activate)},enabled=!ui.busy){Text("从图片识别")};var raw by remember {mutableStateOf("")};Field(raw,{raw=it},"传输内容",singleLine=false);TextButton(onClick={vm.receiveTransfer(raw,activate)},enabled=!ui.busy && raw.isNotBlank()){Text("接收")};TextButton(onClick={vm.beginTransfer()},enabled=!ui.busy){Text("重新生成接收码")}}
+                        }
+                    }}
+                    Row(verticalAlignment=Alignment.CenterVertically) {Checkbox(activate,{activate=it},enabled=!ui.busy);Text("设为当前账号")}
                 }
+            }
+            RootRoute.SETTINGS ->Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                Text("aBiliAuth ${io.github.iqonli.abiliauth.BuildConfig.VERSION_NAME}",style=MaterialTheme.typography.h5)
+                Card {Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text("Kotlin 与 Material Design 2")
+                    Text("本地明文凭据存储")
+                    TextButton(onClick={openData()}){Text("备份与恢复")}
+                }}
+                Text("开源来源",style=MaterialTheme.typography.h6)
+                listOf("BiliPai" to "https://github.com/jay3-yy/BiliPai","PiliPlus" to "https://github.com/bggRGjQaUbCoE/PiliPlus","Binary Eye" to "https://github.com/markusfisch/BinaryEye").forEach {(title,url) ->OutlinedButton(onClick={context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))},modifier=Modifier.fillMaxWidth()){Text(title)}}
+                Text("GPL-3.0-only",style=MaterialTheme.typography.caption)
             }
         }
-    }
-    deleting?.let { a -> AlertDialog(onDismissRequest={deleting=null},title={Text("删除账号")},text={Text("${a.displayName} UID ${a.mid}")},confirmButton={TextButton(onClick={vm.remove(a.mid);deleting=null;back()}){Text("删除")}},dismissButton={TextButton(onClick={deleting=null}){Text("取消")}}) }
-    editing?.let { a ->
-        var alias by remember(a.mid) {mutableStateOf(a.alias)};var note by remember(a.mid){mutableStateOf(a.note)}
+    }}
+    deleting?.let {a ->AlertDialog(onDismissRequest={deleting=null},title={Text("删除账号")},text={Text("${a.displayName} UID ${a.mid}")},confirmButton={TextButton(onClick={vm.remove(a.mid);deleting=null}){Text("删除")}},dismissButton={TextButton(onClick={deleting=null}){Text("取消")}})}
+    editing?.let {a ->var alias by remember(a.mid){mutableStateOf(a.alias)};var note by remember(a.mid){mutableStateOf(a.note)}
         AlertDialog(onDismissRequest={editing=null},title={Text("编辑备注")},text={Column {Field(alias,{alias=it},"备注名称");Field(note,{note=it},"说明",singleLine=false)}},confirmButton={TextButton(onClick={vm.rename(a.mid,alias,note);editing=null}){Text("保存")}},dismissButton={TextButton(onClick={editing=null}){Text("取消")}})
     }
+}
+@Composable private fun AccountBadge(text: String,highlight: Boolean=false) {
+    Surface(color=MaterialTheme.colors.primary.copy(alpha=if(highlight) .14f else .05f),shape=RoundedCornerShape(4.dp)) {Text(text,style=MaterialTheme.typography.caption,color=if(highlight) MaterialTheme.colors.primary else MaterialTheme.colors.onSurface.copy(alpha=.7f),modifier=Modifier.padding(horizontal=8.dp,vertical=4.dp))}
 }
 @Composable private fun Field(value: String,change: (String)->Unit,label: String,secret: Boolean=false,singleLine: Boolean=true) {
     var reveal by remember {mutableStateOf(false)}
@@ -175,12 +177,14 @@ fun AuthApp(vm: AuthViewModel,browser: (Boolean)->Unit,importFile: (Boolean,Stri
     PlatformSelector(platform){platform=it}
     Button(onClick={vm.importText(raw,activate,platform)},enabled=!busy && raw.isNotBlank()){Text("导入")}
     OutlinedButton(onClick={importFile(activate,platform)},enabled=!busy){Text("选择文件")}
+    TextButton(onClick={vm.saveUnverified(raw,platform,activate)},enabled=!busy && raw.isNotBlank()){Text("保存为未验证")}
 }
 @Composable private fun AppForm(vm: AuthViewModel,busy: Boolean,activate: Boolean) {
     var mid by remember {mutableStateOf("")};var token by remember {mutableStateOf("")};var refresh by remember {mutableStateOf("")};var platform by rememberSaveable {mutableStateOf("android_hd")}
     Field(mid,{mid=it},"UID（可留空）");PlatformSelector(platform){platform=it}
     Field(token,{token=it},"access_token",secret=true);Field(refresh,{refresh=it},"refresh_token",secret=true)
     Button(onClick={vm.manualApp(mid,token,refresh,platform,activate)},enabled=!busy && token.isNotBlank()){Text("验证并保存")}
+    TextButton(onClick={vm.saveAppUnverified(mid,token,refresh,platform,activate)},enabled=!busy && token.isNotBlank()){Text("保存为未验证")}
 }
 @Composable private fun PlatformSelector(value: String,change: (String)->Unit) {
     var expanded by remember {mutableStateOf(false)}

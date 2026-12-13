@@ -29,12 +29,16 @@ class AccountRepository(private val disk: AccountPersistence) {
             name = account.name.ifBlank { old.name }, face = account.face.ifBlank { old.face },
             lastUsedAt = old.lastUsedAt,
             defaultAppCredentialId=old.defaultAppCredentialId,
-            webSessions = if(account.cookies.isNotEmpty() && old.cookies.isNotEmpty() && old.cookies!=account.cookies)
-                (old.webSessions+WebSession(old.cookies,old.webRefreshToken,old.source)).distinctBy {it.cookies} else old.webSessions,
+            webSessions = if(account.cookies.isNotEmpty() && old.cookies.isNotEmpty() && (old.cookies!=account.cookies || (account.webRefreshToken.isNotBlank() && old.webRefreshToken!=account.webRefreshToken)))
+                (old.webSessions+WebSession(old.cookies,old.webRefreshToken,old.source)).distinctBy {it.cookies to it.refreshToken} else old.webSessions,
             cookies = if (account.cookies.isEmpty()) old.cookies else account.cookies,
-            webRefreshToken = account.webRefreshToken.ifBlank { old.webRefreshToken },
+            webRefreshToken = if(account.cookies.isEmpty() || account.cookies==old.cookies) account.webRefreshToken.ifBlank {old.webRefreshToken} else account.webRefreshToken,
             webState = if (account.cookies.isEmpty()) old.webState else account.webState,
-            appCredentials = (old.appCredentials.filter { a -> account.appCredentials.none { it.platform == a.platform && it.accessToken == a.accessToken } } + account.appCredentials),
+            appCredentials = (old.appCredentials.filter { a -> account.appCredentials.none { it.platform == a.platform && it.accessToken == a.accessToken } } + account.appCredentials.map {incoming ->
+                val existing=old.appCredentials.find {it.platform==incoming.platform && it.accessToken==incoming.accessToken}
+                if(existing==null) incoming else incoming.copy(credentialId=existing.credentialId,alias=existing.alias,
+                    refreshToken=incoming.refreshToken.ifBlank {existing.refreshToken},buvid=incoming.buvid.ifBlank {existing.buvid},deviceId=incoming.deviceId.ifBlank {existing.deviceId})
+            }),
             revision = UUID.randomUUID().toString()
         )
         val items = before.accounts.filterNot { it.mid == merged.mid } + merged
@@ -65,7 +69,7 @@ class AccountRepository(private val disk: AccountPersistence) {
         val a=before.accounts.singleOrNull {it.mid==mid} ?: error("账号不存在")
         check(a.revision==revision) {"凭据已更新，请重新打开"}
         val next=a.copy(webSessions=if(cookies!=null && cookies!=a.cookies && a.cookies.isNotEmpty())
-            (a.webSessions+WebSession(a.cookies,a.webRefreshToken,a.source)).distinctBy {it.cookies} else a.webSessions,cookies=cookies ?: a.cookies,appCredentials=apps ?: a.appCredentials,
+            (a.webSessions+WebSession(a.cookies,a.webRefreshToken,a.source)).distinctBy {it.cookies to it.refreshToken} else a.webSessions,cookies=cookies ?: a.cookies,appCredentials=apps ?: a.appCredentials,
             webState=if(cookies==null) a.webState else if(cookies.isEmpty()) "未添加" else "未验证",
             webRefreshToken=if(cookies==null || cookies==a.cookies) a.webRefreshToken else "",
             revision=UUID.randomUUID().toString())
@@ -109,7 +113,7 @@ class AccountRepository(private val disk: AccountPersistence) {
         val s=mutable.value;val a=s.accounts.single {it.mid==mid}
         check(a.revision==revision) {"凭据已变化"}
         val selected=a.webSessions[index]
-        val archived=(a.webSessions.filterIndexed {i,_ ->i!=index}+WebSession(a.cookies,a.webRefreshToken,a.source)).distinctBy {it.cookies}
+        val archived=(a.webSessions.filterIndexed {i,_ ->i!=index}+WebSession(a.cookies,a.webRefreshToken,a.source)).distinctBy {it.cookies to it.refreshToken}
         val updated=a.copy(cookies=selected.cookies,webRefreshToken=selected.refreshToken,source=selected.source,
             webSessions=archived,webState="未验证",revision=UUID.randomUUID().toString())
         commit(s.copy(accounts=s.accounts.map {if(it.mid==mid) updated else it}))

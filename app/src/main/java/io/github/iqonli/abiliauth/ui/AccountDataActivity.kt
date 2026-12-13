@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import kotlinx.serialization.json.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -89,7 +92,7 @@ class AccountDataActivity: ComponentActivity() {
             var selected by remember {mutableStateOf(setOf<Long>())}
             var importText by remember {mutableStateOf<String?>(null)}
             LaunchedEffect(Unit) {work {repo.load();ready=true}}
-            Scaffold(modifier=Modifier.systemBarsPadding().imePadding(),topBar={TopAppBar(title={Text(if(mid==null) "账号数据" else "凭据管理")},navigationIcon={TextButton(onClick={finish()}) {Text("返回",color=MaterialTheme.colors.onPrimary)}})}) {padding ->
+            Scaffold(modifier=Modifier.systemBarsPadding().imePadding(),topBar={TopAppBar(backgroundColor=MaterialTheme.colors.surface,contentColor=MaterialTheme.colors.onSurface,elevation=0.dp,title={Text(if(mid==null) "账号数据" else "凭据管理")},navigationIcon={IconButton(onClick={if(mid!=null && !intent.hasExtra("mid")){mid=null}else finish()}) {Icon(Icons.Default.ArrowBack,"返回")}})}) {padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if(status.isNotEmpty()) Text(status,modifier=Modifier.padding(16.dp),color=MaterialTheme.colors.primary)
@@ -97,13 +100,14 @@ class AccountDataActivity: ComponentActivity() {
                         val a=state.accounts.find {it.mid==mid}
                         if(mid!=null && a==null) Text("账号不存在",modifier=Modifier.padding(16.dp))
                         else if(a!=null) {
-                            ScrollableTabRow(tab) {listOf("资料","Cookie","APP 凭据","用途").forEachIndexed {i,title -> Tab(tab==i,{tab=i},text={Text(title)})}}
+                            ScrollableTabRow(tab) {listOf("概览","Cookie","APP 凭据","高级").forEachIndexed {i,title -> Tab(tab==i,{tab=i},text={Text(title)})}}
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                                 when(tab) {
                                     0 -> {
                                         Button(onClick={startActivity(Intent(this@AccountDataActivity,io.github.iqonli.abiliauth.authorization.QrAuthorizationActivity::class.java).putExtra("mid",a.mid))}) {Text("扫码授权")}
                                         Text(a.displayName,style=MaterialTheme.typography.h5);Text("UID ${a.mid}")
-                                        Text("WEB ${a.webState}");Text("APP ${a.appCredentials.size} 组")
+                                        Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {Text("WEB ${a.webState}");Text("APP ${a.appCredentials.size} 组")}
+                                        if(a.note.isNotBlank()) Text(a.note,style=MaterialTheme.typography.body2)
                                         ExportButtons(BackupCodec.encode(state,a.mid))
                                         OutlinedButton(onClick={copy(BackupCodec.json.encodeToString(PublicAccount.serializer(),PublicAccount(a.mid,a.name,a.alias,a.face,a.note)))}) {Text("复制公开资料")}
                                     }
@@ -158,7 +162,8 @@ class AccountDataActivity: ComponentActivity() {
                                     }
                                 }
                             }
-                        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                            Text("备份与恢复",style=MaterialTheme.typography.h5)
                             if(state.accounts.isNotEmpty()) {
                                 Button(onClick={pendingOutput=BackupCodec.encode(state);saveFile.launch("aBiliAuth-all-credentials-${System.currentTimeMillis()}.json")},enabled=!busy) {Text("导出所有凭据")}
                                 ExportButtons(BackupCodec.encode(state))
@@ -191,7 +196,7 @@ class AccountDataActivity: ComponentActivity() {
             }
             editor?.let {edit ->
                 var raw by remember(edit) {mutableStateOf(edit.text)}
-                AlertDialog(onDismissRequest={editor=null},title={Text("编辑凭据")},text={OutlinedTextField(raw,{raw=it},modifier=Modifier.fillMaxWidth().heightIn(max=380.dp),label={Text(if(edit.kind=="merge") "Cookie Header 或 Cookie JSON" else "JSON")})},confirmButton={TextButton(onClick={work {
+                AlertDialog(onDismissRequest={editor=null},title={Text("编辑凭据")},text={CredentialEditor(edit.kind,raw,{raw=it})},confirmButton={TextButton(onClick={work {
                     val a=repo.state.value.accounts.single {it.mid==edit.mid}
                     when {
                         edit.kind.startsWith("alias:") -> repo.credentialMetadata(a.mid,edit.kind.substringAfter(':'),alias=raw)
@@ -226,12 +231,46 @@ class AccountDataActivity: ComponentActivity() {
 class ExportState: ViewModel() {var text=""}
 private data class EditPayload(val mid: Long,val revision: String,val kind: String,val text: String) {override fun toString()="EditPayload(mid=$mid)"}
 @Composable private fun SecretRow(title: String,subtitle: String,value: String,copy: ()->Unit,edit: (() ->Unit)?=null,delete: (() ->Unit)?=null) {
-    var visible by remember(title,subtitle) {mutableStateOf(false)}
-    Column {
-        Text(title,style=MaterialTheme.typography.subtitle1)
-        if(subtitle.isNotEmpty()) Text(subtitle,style=MaterialTheme.typography.caption)
-        Text(if(visible) value.ifEmpty {"空"} else if(value.isEmpty()) "空" else "••••••••",style=MaterialTheme.typography.body2)
-        Row {TextButton(onClick={visible=!visible}){Text(if(visible) "隐藏" else "显示")};TextButton(onClick=copy){Text("复制")};edit?.let {TextButton(onClick=it){Text("编辑")}};delete?.let {TextButton(onClick=it){Text("删除")}}}
-        Divider()
+    var visible by remember(title,subtitle,value) {mutableStateOf(false)}
+    var menu by remember {mutableStateOf(false)}
+    Card(elevation=0.dp,modifier=Modifier.fillMaxWidth()) {Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {Text(title,style=MaterialTheme.typography.subtitle1);if(subtitle.isNotEmpty()) Text(subtitle,style=MaterialTheme.typography.caption)}
+            IconButton(onClick=copy){Icon(Icons.Default.ContentCopy,"复制")}
+            Box {IconButton(onClick={menu=true}){Icon(Icons.Default.MoreVert,"更多")};DropdownMenu(menu,{menu=false}) {
+                DropdownMenuItem(onClick={visible=!visible;menu=false}){Text(if(visible) "隐藏" else "显示")}
+                edit?.let {DropdownMenuItem(onClick={menu=false;it()}){Text("编辑")}}
+                delete?.let {DropdownMenuItem(onClick={menu=false;it()}){Text("删除",color=MaterialTheme.colors.error)}}
+            }}
+        }
+        androidx.compose.foundation.text.selection.SelectionContainer {Text(if(visible) value.ifEmpty {"空"} else if(value.isEmpty()) "空" else "••••••••",style=MaterialTheme.typography.body2)}
+    }}
+}
+
+@Composable private fun CredentialEditor(kind: String,raw: String,change: (String)->Unit) {
+    val structured=kind.startsWith("cookie:") || kind=="newCookie" || kind.startsWith("app:") || kind=="newApp"
+    var source by remember(kind) {mutableStateOf(!structured)}
+    val obj=runCatching {BackupCodec.json.parseToJsonElement(raw) as? JsonObject}.getOrNull()
+    Column(Modifier.fillMaxWidth().heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        if(structured) TextButton(onClick={source=!source}){Text(if(source) "字段编辑" else "原始 JSON")}
+        if(source || obj==null) OutlinedTextField(raw,change,modifier=Modifier.fillMaxWidth(),label={Text(when {kind=="merge" -> "Cookie Header 或 JSON";kind.startsWith("alias:") -> "备注";else -> "JSON"})})
+        else {
+            val cookie=kind.startsWith("cookie:") || kind=="newCookie"
+            val fields=if(cookie) listOf("name","value","domain","path","expiresAt") else listOf("platform","accessToken","refreshToken","alias","buvid","deviceId","expiresAt")
+            fields.forEach {field ->
+                val value=(obj[field] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                OutlinedTextField(value,{next ->
+                    val item: JsonElement=if(field=="expiresAt") {if(next.isBlank()) JsonNull else next.toLongOrNull()?.let {JsonPrimitive(it)} ?: JsonPrimitive(next)} else JsonPrimitive(next)
+                    change(BackupCodec.json.encodeToString(JsonObject.serializer(),JsonObject(obj.toMutableMap().apply {put(field,item)})))
+                },label={Text(if(field=="expiresAt") "expiresAt（毫秒时间戳）" else field)},modifier=Modifier.fillMaxWidth())
+            }
+            if(cookie) listOf("secure","hostOnly","httpOnly").forEach {field ->
+                val checked=(obj[field] as? JsonPrimitive)?.booleanOrNull ?: false
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked,{next ->change(BackupCodec.json.encodeToString(JsonObject.serializer(),JsonObject(obj.toMutableMap().apply {put(field,JsonPrimitive(next))})))})
+                    Text(field)
+                }
+            }
+        }
     }
 }

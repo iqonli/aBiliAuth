@@ -46,8 +46,15 @@ object BackupCodec {
             var a=incoming.copy(revision=UUID.randomUUID().toString(),webState=if(incoming.cookies.isEmpty()) "未添加" else "未验证",appCredentials=incoming.appCredentials.map {it.copy(state="未验证")})
             if(old!=null && conflict==ImportConflict.KEEP_METADATA) a=a.copy(alias=old.alias,note=old.note,createdAt=old.createdAt,sortOrder=old.sortOrder,
                 defaultAppCredentialId=old.defaultAppCredentialId,
-                appCredentials=old.appCredentials.filter {c ->incoming.appCredentials.none {it.platform==c.platform && it.accessToken==c.accessToken}}+a.appCredentials,
-                webSessions=(old.webSessions+a.webSessions+listOf(WebSession(old.cookies,old.webRefreshToken,old.source))).filter {it.cookies.isNotEmpty()}.distinctBy {it.cookies})
+                cookies=if(incoming.cookies.isEmpty()) old.cookies else incoming.cookies,
+                webRefreshToken=if(incoming.cookies.isEmpty()) old.webRefreshToken else incoming.webRefreshToken,
+                webState=if((if(incoming.cookies.isEmpty()) old.cookies else incoming.cookies).isEmpty()) "未添加" else "未验证",
+                appCredentials=old.appCredentials.filter {c ->incoming.appCredentials.none {it.platform==c.platform && it.accessToken==c.accessToken}}+a.appCredentials.map {c ->
+                    val existing=old.appCredentials.find {it.platform==c.platform && it.accessToken==c.accessToken}
+                    if(existing==null) c else c.copy(credentialId=existing.credentialId,alias=existing.alias,
+                        refreshToken=c.refreshToken.ifBlank {existing.refreshToken},buvid=c.buvid.ifBlank {existing.buvid},deviceId=c.deviceId.ifBlank {existing.deviceId})
+                },
+                webSessions=(old.webSessions+a.webSessions+listOf(WebSession(old.cookies,old.webRefreshToken,old.source))).filter {it.cookies.isNotEmpty()}.distinctBy {it.cookies to it.refreshToken})
             result[a.mid]=a
         }
         val accounts=result.values.sortedWith(compareBy<BiliAccount> {it.sortOrder}.thenBy {it.mid})
