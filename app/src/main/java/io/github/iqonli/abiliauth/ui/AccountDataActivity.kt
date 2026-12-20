@@ -125,68 +125,103 @@ class AccountDataActivity: ComponentActivity() {
                 if (targets.isEmpty()) return
                 work {
                     var succeeded = 0
-                    acquisitionProgress = "正在准备凭据"
-                    val current = repo.state.value.accounts.single { it.mid == account.mid }
-                    val sourceCookies = authorizationCookieSet(current)
-                        ?: throw IllegalStateException("缺少未过期且匹配当前 UID 的 bili_jct，无法使用现有凭据授权")
-                    val csrf = sourceCookies.first {
-                        it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it)
-                    }.value
+                    acquisitionProgress = "正在整理全部可用凭据"
+                    var expectedRevision = account.revision
                     val service = CredentialCompletionService(this@AccountDataActivity)
-                    var sourceApp: AppCredential? = null
-                    for (candidate in authorizationAppCredentials(current)) {
-                        try {
-                            validateAppCredential(candidate, current.mid)
-                            sourceApp = candidate
-                            break
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: AppCredentialRejected) {
-                            // Explicitly rejected credentials may be skipped in favor of the next candidate.
-                        }
-                    }
-                    val selectedSourceApp = sourceApp
-                        ?: throw IllegalStateException("所有 Android 系列 Token 均无法通过验证，请改用扫码登录")
-                    val buvid = sourceCookies.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value.orEmpty()
-                        .ifBlank { selectedSourceApp.buvid }
-                    var expectedRevision = current.revision
+
                     for (target in targets) {
+                        var acquired = false
+                        val failures = mutableListOf<String>()
                         try {
-                            acquisitionProgress = "正在获取 $target"
-                            val latest = repo.state.value.accounts.single { it.mid == current.mid }
-                            if (latest.revision != expectedRevision) throw IllegalStateException("账号凭据已变化，请重新尝试")
-                            when (target) {
-                                "WEB Cookie" -> {
-                                    val candidate = service.acquireWeb(current, selectedSourceApp, csrf)
-                                    val validated = validateCandidate(candidate)
-                                    if (validated.mid != current.mid) throw IllegalStateException("WEB 授权 UID 不一致")
-                                    repo.save(validated.copy(source = "HD 授权 WEB"), expectedRevision = expectedRevision)
-                                }
-                                "TV Token" -> {
-                                    val candidate = service.acquireTv(current, selectedSourceApp, csrf, buvid)
-                                    val credential = candidate.apps.firstOrNull { it.platform == "tv" }
-                                        ?: throw IllegalStateException("TV 授权未返回 Token")
-                                    validateAppCredential(credential, current.mid)
-                                    repo.save(BiliAccount(
-                                        mid = current.mid,
-                                        name = current.name,
-                                        appCredentials = listOf(credential.copy(state = "已验证")),
-                                        source = "HD 授权 TV",
-                                        webState = "未添加"
-                                    ), expectedRevision = expectedRevision)
+                            val current = repo.state.value.accounts.single { it.mid == account.mid }
+                            if (current.revision != expectedRevision) {
+                                throw IllegalStateException("账号凭据已变化，请重新尝试")
+                            }
+                            val cookieSets = authorizationCookieSets(current)
+                            val sourceApps = authorizationAppCredentials(current)
+                            if (sourceApps.isEmpty()) failures += "没有可用 APP Token"
+                            if (cookieSets.isEmpty()) failures += "没有包含 SESSDATA、bili_jct 且 UID 匹配的完整 Cookie 会话"
+
+                            val orderedApps = mutableListOf<AppCredential>()
+                            for (app in sourceApps) {
+                                try {
+                                    validateAppCredential(app, current.mid)
+                                    orderedApps += app
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: AppCredentialRejected) {
+                                    failures += "${app.platform} Token：${e.message ?: "验证拒绝"}"
+                                } catch (e: Exception) {
+                                    // A network/temporary validation error is not proof that a token is invalid.
+                                    failures += "${app.platform} Token 验证暂不可用：${e.message ?: "未知错误"}"
+                                    orderedApps += app
                                 }
                             }
-                            acquisitionResults = acquisitionResults + (target to "已获取")
-                            expectedRevision = repo.state.value.accounts.single { it.mid == current.mid }.revision
-                            selectedTargets = selectedTargets - target
-                            succeeded++
+
+                            val attemptCount = orderedApps.size * cookieSets.size
+                            var attemptIndex = 0
+                            for (app in orderedApps) {
+                                for (cookieSet in cookieSets) {
+                                    attemptIndex++
+                                    val latest = repo.state.value.accounts.single { it.mid == current.mid }
+                                    if (latest.revision != expectedRevision) {
+                                        throw IllegalStateException("账号凭据已变化，请重新尝试")
+                                    }
+                                    acquisitionProgress = "$target：正在尝试第 $attemptIndex/$attemptCount 条凭据路径（${app.platform}）"
+                                    try {
+                                        val candidate = service.acquire(target, latest, app, cookieSet)
+                                        if (candidate.mid != null && candidate.mid != current.mid) {
+                                            throw IllegalStateException("授权返回 UID 不一致，拒绝保存")
+                                        }
+                                        when (target) {
+                                            "WEB Cookie" -> {
+                                                val validated = validateCandidate(candidate)
+                                                if (validated.mid != current.mid) throw IllegalStateException("WEB 授权 UID 不一致")
+                                                repo.save(validated.copy(source = "${app.platform} Token 授权 WEB"),
+                                                    expectedRevision = expectedRevision)
+                                            }
+                                            "HD Token", "TV Token" -> {
+                                                val expectedPlatform = if (target == "HD Token") "android_hd" else "tv"
+                                                val credential = candidate.apps.firstOrNull { it.platform == expectedPlatform }
+                                                    ?: throw IllegalStateException("$target 授权未返回对应 Token")
+                                                validateAppCredential(credential, current.mid)
+                                                repo.save(BiliAccount(
+                                                    mid = current.mid,
+                                                    name = current.name,
+                                                    appCredentials = listOf(credential.copy(state = "已验证")),
+                                                    source = "${app.platform} Token 授权 $target",
+                                                    webState = "未添加"
+                                                ), expectedRevision = expectedRevision)
+                                            }
+                                        }
+                                        acquired = true
+                                        break
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        if (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试") throw e
+                                        failures += "${app.platform} Token / Cookie 会话：${e.message ?: "获取失败"}"
+                                    }
+                                }
+                                if (acquired) break
+                            }
+                            if (acquired) {
+                                acquisitionResults = acquisitionResults + (target to "已获取")
+                                expectedRevision = repo.state.value.accounts.single { it.mid == current.mid }.revision
+                                selectedTargets = selectedTargets - target
+                                succeeded++
+                            } else {
+                                val detail = failures.take(8).joinToString("；").ifBlank { "没有可执行的授权路径" }
+                                acquisitionResults = acquisitionResults + (target to "全部 $target 授权路径均失败：$detail")
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             acquisitionResults = acquisitionResults + (target to (e.message ?: "获取失败"))
+                            if (e.message == "账号凭据已变化，请重新尝试") throw e
                         }
                     }
-                    acquisitionProgress = if (succeeded > 0) "获取完成" else "获取未完成"
+                    acquisitionProgress = if (succeeded == targets.size) "所有目标均已获取" else if (succeeded > 0) "部分目标获取成功，其余路径均已尝试" else "所有目标的授权路径均已尝试"
                     status = if (succeeded > 0) {
                         if (acquiringNew) "新凭证获取完成" else "凭证补全完成"
                     } else "未能获取所选凭据"
@@ -252,7 +287,7 @@ class AccountDataActivity: ComponentActivity() {
                                     busy = busy,
                                     onSelectAll = {
                                         val canAutoAcquire = authorizationAppCredential(a) != null &&
-                                            authorizationCookieSet(a) != null
+                                            authorizationCookieSets(a).isNotEmpty()
                                         selectedTargets = if (canAutoAcquire) {
                                             buildSet {
                                                 if (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) }) add("TV Token")
@@ -607,7 +642,7 @@ private fun isUsableAppCredential(credential: AppCredential): Boolean {
 
 private fun authorizationAppCredentials(account: BiliAccount): List<AppCredential> =
     account.appCredentials.filter { credential ->
-        credential.platform in setOf("android_hd", "android", "android64") && isUsableAppCredential(credential)
+        credential.platform in setOf("tv", "android_hd", "android", "android64") && isUsableAppCredential(credential)
     }.sortedWith(
         compareByDescending<AppCredential> { it.credentialId == account.defaultAppCredentialId }
             .thenByDescending { it.state == "已验证" }.thenByDescending { it.updatedAt }
@@ -630,19 +665,22 @@ private fun hasUsableWebSession(cookies: List<CookieRecord>): Boolean {
     }
 }
 
-private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? {
-    val cookieSets = listOf(account.cookies) + account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
-    return cookieSets.firstOrNull { cookies ->
-        val hasUsableCsrf = cookies.any {
-            it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it)
-        }
-        val uidCookies = cookies.filter { it.name == "DedeUserID" }
-        val uidMatches = uidCookies.all {
-            it.value.toLongOrNull() == account.mid
-        }
-        hasUsableCsrf && uidMatches
+private fun authorizationCookieSets(account: BiliAccount): List<List<CookieRecord>> {
+    val sessions = listOf(account.cookies) +
+        account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
+    return sessions.filter { cookies ->
+        val sessdata = cookies.filter { it.name == "SESSDATA" && it.value.isNotBlank() && isUnexpiredCookie(it) }
+        val csrf = cookies.filter { it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it) }
+        val uid = cookies.filter { it.name == "DedeUserID" && it.value.isNotBlank() && isUnexpiredCookie(it) }
+        sessdata.size == 1 && csrf.size == 1 && uid.size == 1 && uid.single().value.toLongOrNull() == account.mid
+    }.distinctBy { cookies ->
+        cookies.filter { it.name in setOf("SESSDATA", "bili_jct", "DedeUserID") }
+            .map { it.name to it.value }.sortedBy { it.first }
     }
 }
+
+private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? =
+    authorizationCookieSets(account).firstOrNull()
 
 private data class MissingCredentialOption(
     val name: String,
@@ -674,7 +712,7 @@ private fun CredentialCompletionPage(
     val currentWeb = account.webState != "已失效" && hasUsableWebSession(account.cookies)
     val historyWebCount = account.webSessions.count { session -> hasUsableWebSession(session.cookies) }
     val hasWeb = currentWeb || historyWebCount > 0
-    val canAutoAcquire = authorizationAppCredentials(account).isNotEmpty() && authorizationCookieSet(account) != null
+    val canAutoAcquire = authorizationAppCredentials(account).isNotEmpty() && authorizationCookieSets(account).isNotEmpty()
 
     val available = listOf(
         Triple("HD Token", usableAndroidCredentials > 0, "${usableAndroidCredentials}/${androidCredentials.size} 组可用"),
@@ -684,8 +722,9 @@ private fun CredentialCompletionPage(
     val missing = if (includeExisting) {
         listOf(
             MissingCredentialOption(
-                "HD Token", false,
-                "通过 HD 二维码登录，为当前账号获取一份新的 HD Token。",
+                "HD Token", canAutoAcquire,
+                if (canAutoAcquire) "依次尝试所有可用 APP Token 与 Cookie 会话，为当前账号获取新的 HD Token。"
+                else "缺少可用 APP Token 或完整 Cookie 会话，可改用 HD 扫码登录。",
                 "hd"
             ),
             MissingCredentialOption(
@@ -703,7 +742,7 @@ private fun CredentialCompletionPage(
         )
     } else buildList {
         if (usableAndroidCredentials == 0) add(MissingCredentialOption(
-            "HD Token", false, "无法由现有 TV Token 或 WEB Cookie 自动生成，需要重新登录。", ""
+            "HD Token", canAutoAcquire, if (canAutoAcquire) "依次尝试所有可用 APP Token 与 Cookie 会话。" else "缺少可用授权凭据，需要重新登录。", "hd"
         ))
         if (usableTvCredentials == 0) add(MissingCredentialOption(
             "TV Token", canAutoAcquire,
