@@ -243,10 +243,10 @@ class AccountDataActivity: ComponentActivity() {
                                         val hasCsrf = authorizationCookieSet(a) != null
                                         selectedTargets = if (hasHdSource && hasCsrf) {
                                             buildSet {
-                                                if (includeExisting || a.appCredentials.none { it.platform == "tv" }) add("TV Token")
+                                                if (acquiringNew || a.appCredentials.none { it.platform == "tv" }) add("TV Token")
                                                 val hasWebCookie = a.cookies.any { it.name == "SESSDATA" } ||
                                                     a.webSessions.any { session -> session.cookies.any { it.name == "SESSDATA" } }
-                                                if (includeExisting || !hasWebCookie) add("WEB Cookie")
+                                                if (acquiringNew || !hasWebCookie) add("WEB Cookie")
                                             }
                                         } else emptySet()
                                     },
