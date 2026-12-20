@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           output_dir="app/build/outputs/apk/release"
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            mapfile -t apks < <(find "$output_dir" -maxdepth 1 -type f -name "*${abi}*.apk" -print)
+            mapfile -t apks < <(find "$output_dir" -maxdepth 1 -type f -name "*${abi}-release.apk" -print)
             if [ "${#apks[@]}" -ne 1 ]; then
               echo "Expected exactly one APK for ${abi}, found ${#apks[@]}"
               find "$output_dir" -maxdepth 1 -type f -name '*.apk' -print
@@ -77,28 +77,28 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aBiliAuth-iqonli-1-arm64-v8a
-          path: app/build/outputs/apk/release/*arm64-v8a*.apk
+          path: app/build/outputs/apk/release/*arm64-v8a-release.apk
           if-no-files-found: error
       - name: Upload armeabi-v7a APK
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: aBiliAuth-iqonli-1-armeabi-v7a
-          path: app/build/outputs/apk/release/*armeabi-v7a*.apk
+          path: app/build/outputs/apk/release/*armeabi-v7a-release.apk
           if-no-files-found: error
       - name: Upload x86 APK
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: aBiliAuth-iqonli-1-x86
-          path: app/build/outputs/apk/release/*x86*.apk
+          path: app/build/outputs/apk/release/*x86-release.apk
           if-no-files-found: error
       - name: Upload x86_64 APK
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: aBiliAuth-iqonli-1-x86_64
-          path: app/build/outputs/apk/release/*x86_64*.apk
+          path: app/build/outputs/apk/release/*x86_64-release.apk
           if-no-files-found: error
       - name: Remove signing key
         if: always()
