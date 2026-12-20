@@ -104,6 +104,7 @@ internal class CredentialCompletionService(context: Context) {
         val ticket = login.qr(if (target == "HD Token") "hd" else "tv")
         val params = AppSignUtils.signForAndroidHdLogin(
             mapOf(
+                "access_key" to "",
                 "auth_code" to ticket.key,
                 "build" to "2001100",
                 "csrf" to csrf,
