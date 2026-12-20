@@ -140,7 +140,6 @@ class AccountDataActivity: ComponentActivity() {
                                 throw IllegalStateException("账号凭据已变化，请重新尝试")
                             }
                             val cookieSets = authorizationCookieSets(current)
-                            val completeCookieSets = authorizationCookieSets(current, requireSession = true)
                             val platformPriority = when (target) {
                                 "HD Token" -> listOf("android_hd", "android64", "android", "tv")
                                 "TV Token" -> listOf("tv", "android_hd", "android64", "android")
@@ -244,52 +243,6 @@ class AccountDataActivity: ComponentActivity() {
                                 }
                                 if (acquired) break
                             }
-                            if (!acquired && target in setOf("HD Token", "TV Token")) {
-                                for ((cookieIndex, cookieSet) in completeCookieSets.withIndex()) {
-                                    val latest = repo.state.value.accounts.single { it.mid == current.mid }
-                                    if (latest.revision != expectedRevision) {
-                                        throw IllegalStateException("账号凭据已变化，请重新尝试")
-                                    }
-                                    acquisitionProgress = "$target：Cookie 授权 ${cookieIndex + 1}/${completeCookieSets.size}"
-                                    try {
-                                        val candidate = service.acquireWithCookie(target, latest, cookieSet)
-                                        if (candidate.mid != null && candidate.mid != current.mid) {
-                                            throw AcquisitionIdentityMismatchException("授权返回 UID 不一致，拒绝保存")
-                                        }
-                                        val expectedPlatform = if (target == "HD Token") "android_hd" else "tv"
-                                        val credential = candidate.apps.firstOrNull { it.platform == expectedPlatform }
-                                            ?: throw IllegalStateException("$target Cookie 授权未返回对应 Token")
-                                        try {
-                                            validateAppCredential(credential, current.mid)
-                                        } catch (e: AppCredentialRejected) {
-                                            if (e.message?.contains("UID 不一致") == true) throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
-                                            throw e
-                                        }
-                                        repo.save(BiliAccount(
-                                            mid = current.mid,
-                                            name = current.name,
-                                            appCredentials = listOf(credential.copy(state = "已验证")),
-                                            source = "Cookie 会话独立授权 $target",
-                                            webState = "未添加"
-                                        ), expectedRevision = expectedRevision)
-                                        acquired = true
-                                        break
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: AcquisitionDeferredException) {
-                                        throw e
-                                    } catch (e: LoginFailure) {
-                                        if (e.message?.contains("HTTP 429") == true || e.message?.contains("-412") == true) {
-                                            throw AcquisitionDeferredException("B 站限流，已暂停后续授权尝试")
-                                        }
-                                        failures += "Cookie 独立授权：${e.message ?: "获取失败"}"
-                                    } catch (e: Exception) {
-                                        if (e is AcquisitionIdentityMismatchException || (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试")) throw e
-                                        failures += "Cookie 独立授权：${e.message ?: "获取失败"}"
-                                    }
-                                }
-                            }
-
                             if (acquired) {
                                 acquisitionResults = acquisitionResults + (target to "已获取")
                                 expectedRevision = repo.state.value.accounts.single { it.mid == current.mid }.revision
@@ -382,7 +335,7 @@ class AccountDataActivity: ComponentActivity() {
                                     onSelectAll = {
                                         val hasCookieSession = authorizationCookieSets(a).isNotEmpty()
                                         val hasAppToken = authorizationAppCredentials(a).isNotEmpty()
-                                        val canAcquireHdOrTv = (hasAppToken && hasCookieSession) || authorizationCookieSets(a, requireSession = true).isNotEmpty()
+                                        val canAcquireHdOrTv = hasAppToken && hasCookieSession
                                         selectedTargets = buildSet {
                                             if (canAcquireHdOrTv && (acquiringNew || a.appCredentials.none { it.platform in setOf("android_hd", "android", "android64") && isUsableAppCredential(it) })) add("HD Token")
                                             if (canAcquireHdOrTv && (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) })) add("TV Token")
@@ -815,7 +768,7 @@ private fun CredentialCompletionPage(
     val hasCookieSession = authorizationCookieSets(account).isNotEmpty()
     val hasAppToken = authorizationAppCredentials(account).isNotEmpty()
     val canAutoAcquire = hasAppToken && hasCookieSession
-    val canAcquireHdOrTv = (hasAppToken && hasCookieSession) || authorizationCookieSets(account, requireSession = true).isNotEmpty()
+    val canAcquireHdOrTv = hasAppToken && hasCookieSession
 
     val available = listOf(
         Triple("HD Token", usableAndroidCredentials > 0, "${usableAndroidCredentials}/${androidCredentials.size} 组可用"),
@@ -826,13 +779,13 @@ private fun CredentialCompletionPage(
         listOf(
             MissingCredentialOption(
                 "HD Token", canAcquireHdOrTv,
-                if (canAcquireHdOrTv) "使用可用 Token 和 Cookie 会话获取 HD Token。"
+                if (canAcquireHdOrTv) "使用现有 APP Token 和 Cookie 会话获取 HD Token。"
                 else "缺少 bili_jct，可改用扫码登录。",
                 "hd"
             ),
             MissingCredentialOption(
                 "TV Token", canAcquireHdOrTv,
-                if (canAcquireHdOrTv) "使用可用 Token 和 Cookie 会话获取 TV Token。"
+                if (canAcquireHdOrTv) "使用现有 APP Token 和 Cookie 会话获取 TV Token。"
                 else "缺少 bili_jct，可改用扫码登录。",
                 "tv"
             ),
