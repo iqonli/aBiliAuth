@@ -93,6 +93,7 @@ internal class CredentialCompletionService(context: Context) {
         val cookieHeader = cookieSet.filter { it.value.isNotBlank() && (it.expiresAt == null || it.expiresAt > System.currentTimeMillis()) }
             .joinToString("; ") { "${it.name}=${it.value}" }
         val validation = api.validateCookieSession(cookieHeader)
+        if (validation.code == -412) throw AcquisitionDeferredException("Cookie 验证触发 B 站风控限流，已暂停后续授权尝试")
         val info = validation.data
         if (validation.code != 0 || info == null || !info.isLogin || info.mid != account.mid) {
             throw LoginFailure("Cookie 会话验证失败或 UID 不匹配")
