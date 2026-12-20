@@ -4,66 +4,88 @@ package io.github.iqonli.abiliauth.authorization
 import android.content.Context
 import io.github.iqonli.abiliauth.data.AppCredential
 import io.github.iqonli.abiliauth.data.BiliAccount
+import io.github.iqonli.abiliauth.data.CookieRecord
 import io.github.iqonli.abiliauth.data.LoginCandidate
 import io.github.iqonli.abiliauth.login.LoginEngine
 import io.github.iqonli.abiliauth.login.PiliPlusLoginIdentityStore
 import io.github.iqonli.abiliauth.login.QrTicket
 import io.github.iqonli.abiliauth.network.AppSignUtils
 import io.github.iqonli.abiliauth.network.LoginFailure
+import io.github.iqonli.abiliauth.network.cookieHeader
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.delay
+import java.io.IOException
 
 /**
- * Completes WEB/TV sessions using an existing Android-family APP credential.
- * The Bilibili QR is generated and confirmed with the selected account's access token.
+ * Executes one isolated acquisition attempt. The caller owns strategy ordering and retries:
+ * every invocation creates a fresh target QR and uses exactly one APP credential + one cookie set.
  */
+internal class AcquisitionDeferredException(message: String) : LoginFailure(message)
+internal class AcquisitionIdentityMismatchException(message: String) : IllegalStateException(message)
+
 internal class CredentialCompletionService(context: Context) {
     private val login = LoginEngine(context)
     private val api = PassportApi()
     private val deviceBuvid = PiliPlusLoginIdentityStore.get(context).buvid
 
-    suspend fun acquireWeb(account: BiliAccount, app: AppCredential, csrf: String): LoginCandidate {
-        requireSource(account, app, csrf)
-        val ticket = login.qr("web")
-        val base = signedParams(ticket.key, app, csrf)
-
-        requireSuccess(api.checkWebQrCode(base), "WEB 检查")
-        val scene = api.getWebQrScene(base)
-        requireSuccess(QrAuthorizationResponse(scene.code, scene.message), "WEB 场景")
-        val transient = scene.data?.transient ?: false
-
-        val confirm = api.confirmWebQrCode(signedParams(
-            ticket.key, app, csrf,
-            extra = mapOf(
-                "transient" to transient.toString(),
-                "env_key" to "",
-                "verify_type" to "verify_tel",
-                "verify_code" to "",
-                "verify_key" to ""
-            )
-        ))
-        requireSuccess(confirm, "WEB 授权确认")
-        return poll(ticket)
-    }
-
-    suspend fun acquireTv(account: BiliAccount, app: AppCredential, csrf: String, buvid: String): LoginCandidate {
-        requireSource(account, app, csrf)
-        val ticket = login.qr("tv")
-        val params = signedParams(
-            ticket.key, app, csrf,
-            codeField = "auth_code",
-            extra = mapOf("scanning_type" to "1")
-        )
-        requireSuccess(api.confirmTvQrCode(params, buvid.ifBlank { app.buvid.ifBlank { deviceBuvid } }), "TV 授权确认")
-        return poll(ticket)
-    }
-
-    private fun requireSource(account: BiliAccount, app: AppCredential, csrf: String) {
-        require(app.platform in setOf("android_hd", "android", "android64")) {
-            "当前 APP 凭据不能用于补全 WEB 或 TV"
-        }
-        require(app.accessToken.isNotBlank()) { "缺少 access_token" }
-        require(csrf.isNotBlank()) { "缺少 bili_jct" }
+    suspend fun acquire(
+        target: String,
+        account: BiliAccount,
+        app: AppCredential,
+        cookieSet: List<CookieRecord>
+    ): LoginCandidate {
         require(account.mid > 0L) { "UID 无效" }
+        require(app.platform in setOf("tv", "android_hd", "android", "android64")) { "Token 平台无效" }
+        require(app.accessToken.isNotBlank()) { "缺少 access_token" }
+        val passportUrl = when (target) {
+            "WEB Cookie" -> "https://passport.bilibili.com/x/passport-login/web/qrcode/confirm".toHttpUrl()
+            "HD Token", "TV Token" -> "https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/confirm".toHttpUrl()
+            else -> throw LoginFailure("未知凭证目标：$target")
+        }
+        val csrf = cookieSet.singleOrNull {
+            it.name == "bili_jct" && it.value.isNotBlank() &&
+                cookieHeader(listOf(it), passportUrl).isNotBlank()
+        }?.value ?: throw LoginFailure("Cookie 会话缺少适用于授权接口的 bili_jct")
+        val cookieBuvid = cookieSet.singleOrNull {
+            it.name == "buvid3" && it.value.isNotBlank() &&
+                cookieHeader(listOf(it), passportUrl).isNotBlank()
+        }?.value.orEmpty()
+        val buvid = app.buvid.ifBlank { cookieBuvid.ifBlank { deviceBuvid } }
+
+        return when (target) {
+            "HD Token" -> {
+                val ticket = login.qr("hd")
+                val params = signedParams(ticket.key, app, csrf, "auth_code", mapOf("scanning_type" to "1"))
+                confirmAndPoll(ticket, "HD 授权确认") { api.confirmTvQrCode(params, buvid) }
+            }
+            "TV Token" -> {
+                val ticket = login.qr("tv")
+                val params = signedParams(ticket.key, app, csrf, "auth_code", mapOf("scanning_type" to "1"))
+                confirmAndPoll(ticket, "TV 授权确认") { api.confirmTvQrCode(params, buvid) }
+            }
+            "WEB Cookie" -> {
+                val ticket = login.qr("web")
+                val base = signedParams(ticket.key, app, csrf)
+                requireSuccess(api.checkWebQrCode(base), "WEB 检查")
+                val scene = api.getWebQrScene(base)
+                requireSuccess(QrAuthorizationResponse(scene.code, scene.message), "WEB 场景")
+                confirmAndPoll(ticket, "WEB 授权确认") {
+                    api.confirmWebQrCode(
+                        signedParams(
+                            ticket.key, app, csrf,
+                            extra = mapOf(
+                                "transient" to (scene.data?.transient ?: false).toString(),
+                                "env_key" to "",
+                                "verify_type" to "verify_tel",
+                                "verify_code" to "",
+                                "verify_key" to ""
+                            )
+                        ),
+                    )
+                }
+            }
+            else -> throw LoginFailure("未知凭证目标：$target")
+        }
     }
 
     private fun signedParams(
@@ -86,11 +108,46 @@ internal class CredentialCompletionService(context: Context) {
         ) + extra
 
         return when (app.platform) {
+            "tv" -> AppSignUtils.signForTvApi(params)
             "android_hd" -> AppSignUtils.signForAndroidHdLogin(params)
             "android" -> AppSignUtils.signForAndroidEncodedApi(params)
             "android64" -> AppSignUtils.signForAndroid64Login(params)
             else -> throw LoginFailure("Token 平台无效")
         }
+    }
+
+    private suspend fun confirmAndPoll(
+        ticket: QrTicket,
+        endpoint: String,
+        request: suspend () -> QrAuthorizationResponse
+    ): LoginCandidate {
+        val response = try {
+            request()
+        } catch (e: IOException) {
+            // The server may have accepted the confirmation before the connection was lost.
+            // Resolve this exact ticket before allowing the caller to move to another strategy.
+            return resolveTicket(ticket)
+        } catch (e: LoginFailure) {
+            val httpCode = Regex("HTTP (\\d+)").find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+            when {
+                httpCode == 429 -> throw AcquisitionDeferredException("触发 HTTP 429 限流，已暂停后续授权尝试")
+                httpCode != null && httpCode in 500..599 -> return resolveTicket(ticket)
+                else -> throw e
+            }
+        }
+        requireSuccess(response, endpoint)
+        return resolveTicket(ticket)
+    }
+
+    private suspend fun resolveTicket(ticket: QrTicket): LoginCandidate = try {
+        poll(ticket)
+    } catch (e: IOException) {
+        throw AcquisitionDeferredException("二维码状态暂时无法确认，已停止切换授权路径，请稍后重试")
+    } catch (e: LoginFailure) {
+        if (e.message?.contains("HTTP 429") == true || e.message?.contains("HTTP 5") == true) {
+            throw AcquisitionDeferredException("二维码状态查询受到服务端限流或错误影响，已停止切换授权路径")
+        }
+        throw e
     }
 
     private suspend fun poll(ticket: QrTicket): LoginCandidate {
@@ -100,7 +157,7 @@ internal class CredentialCompletionService(context: Context) {
             result.candidate?.let { return it }
             if (result.expired) throw LoginFailure("二维码已过期")
         }
-        throw LoginFailure("获取凭据超时")
+        throw AcquisitionDeferredException("二维码状态超过等待时限，结果未知，已停止切换授权路径")
     }
 
     private fun requireSuccess(response: QrAuthorizationResponse, endpoint: String) {
@@ -110,6 +167,7 @@ internal class CredentialCompletionService(context: Context) {
             86038 -> "二维码已过期"
             -111 -> "凭据校验失败"
             -400 -> "授权请求被拒绝 -400"
+            -412 -> throw AcquisitionDeferredException("B 站触发风控限流 -412，已暂停后续授权尝试")
             else -> response.message.ifBlank { "授权失败 ${response.code}" }
         }
         throw LoginFailure("$endpoint：$reason")

@@ -33,6 +33,8 @@ import androidx.lifecycle.lifecycleScope
 import io.github.iqonli.abiliauth.AuthApplication
 import io.github.iqonli.abiliauth.data.*
 import io.github.iqonli.abiliauth.authorization.CredentialCompletionService
+import io.github.iqonli.abiliauth.authorization.AcquisitionDeferredException
+import io.github.iqonli.abiliauth.authorization.AcquisitionIdentityMismatchException
 import io.github.iqonli.abiliauth.login.validateCandidate
 import io.github.iqonli.abiliauth.network.*
 import kotlinx.coroutines.*
@@ -125,68 +127,147 @@ class AccountDataActivity: ComponentActivity() {
                 if (targets.isEmpty()) return
                 work {
                     var succeeded = 0
-                    acquisitionProgress = "正在准备凭据"
-                    val current = repo.state.value.accounts.single { it.mid == account.mid }
-                    val sourceCookies = authorizationCookieSet(current)
-                        ?: throw IllegalStateException("缺少未过期且匹配当前 UID 的 bili_jct，无法使用现有凭据授权")
-                    val csrf = sourceCookies.first {
-                        it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it)
-                    }.value
+                    acquisitionProgress = "正在检查凭据"
+                    var expectedRevision = account.revision
                     val service = CredentialCompletionService(this@AccountDataActivity)
-                    var sourceApp: AppCredential? = null
-                    for (candidate in authorizationAppCredentials(current)) {
-                        try {
-                            validateAppCredential(candidate, current.mid)
-                            sourceApp = candidate
-                            break
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: AppCredentialRejected) {
-                            // Explicitly rejected credentials may be skipped in favor of the next candidate.
-                        }
-                    }
-                    val selectedSourceApp = sourceApp
-                        ?: throw IllegalStateException("所有 Android 系列 Token 均无法通过验证，请改用扫码登录")
-                    val buvid = sourceCookies.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value.orEmpty()
-                        .ifBlank { selectedSourceApp.buvid }
-                    var expectedRevision = current.revision
+
                     for (target in targets) {
+                        var acquired = false
+                        val failures = mutableListOf<String>()
                         try {
-                            acquisitionProgress = "正在获取 $target"
-                            val latest = repo.state.value.accounts.single { it.mid == current.mid }
-                            if (latest.revision != expectedRevision) throw IllegalStateException("账号凭据已变化，请重新尝试")
-                            when (target) {
-                                "WEB Cookie" -> {
-                                    val candidate = service.acquireWeb(current, selectedSourceApp, csrf)
-                                    val validated = validateCandidate(candidate)
-                                    if (validated.mid != current.mid) throw IllegalStateException("WEB 授权 UID 不一致")
-                                    repo.save(validated.copy(source = "HD 授权 WEB"), expectedRevision = expectedRevision)
-                                }
-                                "TV Token" -> {
-                                    val candidate = service.acquireTv(current, selectedSourceApp, csrf, buvid)
-                                    val credential = candidate.apps.firstOrNull { it.platform == "tv" }
-                                        ?: throw IllegalStateException("TV 授权未返回 Token")
-                                    validateAppCredential(credential, current.mid)
-                                    repo.save(BiliAccount(
-                                        mid = current.mid,
-                                        name = current.name,
-                                        appCredentials = listOf(credential.copy(state = "已验证")),
-                                        source = "HD 授权 TV",
-                                        webState = "未添加"
-                                    ), expectedRevision = expectedRevision)
+                            val current = repo.state.value.accounts.single { it.mid == account.mid }
+                            if (current.revision != expectedRevision) {
+                                throw IllegalStateException("账号凭据已变化，请重新尝试")
+                            }
+                            val cookieSets = authorizationCookieSets(current, target)
+                            val platformPriority = when (target) {
+                                "HD Token" -> listOf("android_hd", "android64", "android", "tv")
+                                "TV Token" -> listOf("tv", "android_hd", "android64", "android")
+                                "WEB Cookie" -> listOf("android64", "android_hd", "android", "tv")
+                                else -> emptyList()
+                            }
+                            val sourceApps = authorizationAppCredentials(current).sortedWith(
+                                compareBy<AppCredential> { platformPriority.indexOf(it.platform).let { index -> if (index < 0) Int.MAX_VALUE else index } }
+                                    .thenByDescending { it.credentialId == current.defaultAppCredentialId }
+                                    .thenByDescending { it.state == "已验证" }
+                                    .thenByDescending { it.updatedAt }
+                            )
+                            if (sourceApps.isEmpty()) failures += "没有可用 APP Token"
+                            if (cookieSets.isEmpty()) failures += "没有可用的 bili_jct 会话"
+
+                            val orderedApps = mutableListOf<AppCredential>()
+                            for (app in sourceApps) {
+                                try {
+                                    validateAppCredential(app, current.mid)
+                                    orderedApps += app
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: AppCredentialRejected) {
+                                    failures += "${app.platform} Token：${e.message ?: "验证拒绝"}"
+                                } catch (e: LoginFailure) {
+                                    if (e.message?.contains("HTTP 429") == true || e.message?.contains("-412") == true) {
+                                        throw AcquisitionDeferredException("B 站限流，已暂停后续授权尝试")
+                                    }
+                                    failures += "${app.platform} Token 验证暂不可用：${e.message ?: "未知错误"}"
+                                    orderedApps += app
+                                } catch (e: Exception) {
+                                    // A network/temporary validation error is not proof that a token is invalid.
+                                    failures += "${app.platform} Token 验证暂不可用：${e.message ?: "未知错误"}"
+                                    orderedApps += app
                                 }
                             }
-                            acquisitionResults = acquisitionResults + (target to "已获取")
-                            expectedRevision = repo.state.value.accounts.single { it.mid == current.mid }.revision
-                            selectedTargets = selectedTargets - target
-                            succeeded++
+
+                            val attemptCount = orderedApps.size * cookieSets.size
+                            var attemptIndex = 0
+                            for (app in orderedApps) {
+                                for (cookieSet in cookieSets) {
+                                    attemptIndex++
+                                    val latest = repo.state.value.accounts.single { it.mid == current.mid }
+                                    if (latest.revision != expectedRevision) {
+                                        throw IllegalStateException("账号凭据已变化，请重新尝试")
+                                    }
+                                    acquisitionProgress = "$target：正在尝试第 $attemptIndex/$attemptCount 条凭据路径（${app.platform}）"
+                                    try {
+                                        val candidate = service.acquire(target, latest, app, cookieSet)
+                                        if (candidate.mid != null && candidate.mid != current.mid) {
+                                            throw AcquisitionIdentityMismatchException("授权返回 UID 不一致，拒绝保存")
+                                        }
+                                        when (target) {
+                                            "WEB Cookie" -> {
+                                                val validated = try {
+                                                    validateCandidate(candidate)
+                                                } catch (e: LoginFailure) {
+                                                    if (e.message?.contains("UID 不一致") == true) {
+                                                        throw AcquisitionIdentityMismatchException(e.message ?: "授权 UID 不一致")
+                                                    }
+                                                    throw e
+                                                }
+                                                if (validated.mid != current.mid) throw AcquisitionIdentityMismatchException("WEB 授权 UID 不一致")
+                                                repo.save(validated.copy(source = "${app.platform} Token 授权 WEB"),
+                                                    expectedRevision = expectedRevision)
+                                            }
+                                            "HD Token", "TV Token" -> {
+                                                val expectedPlatform = if (target == "HD Token") "android_hd" else "tv"
+                                                val credential = candidate.apps.firstOrNull { it.platform == expectedPlatform }
+                                                    ?: throw IllegalStateException("$target 授权未返回对应 Token")
+                                                try {
+                                                    validateAppCredential(credential, current.mid)
+                                                } catch (e: AppCredentialIdentityMismatch) {
+                                                    throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
+                                                }
+                                                repo.save(BiliAccount(
+                                                    mid = current.mid,
+                                                    name = current.name,
+                                                    appCredentials = listOf(credential.copy(state = "已验证")),
+                                                    source = "${app.platform} Token 授权 $target",
+                                                    webState = "未添加"
+                                                ), expectedRevision = expectedRevision)
+                                            }
+                                        }
+                                        acquired = true
+                                        break
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: AcquisitionDeferredException) {
+                                        throw e
+                                    } catch (e: LoginFailure) {
+                                        if (e.message?.contains("HTTP 429") == true || e.message?.contains("-412") == true) {
+                                            throw AcquisitionDeferredException("B 站限流，已暂停后续授权尝试")
+                                        }
+                                        failures += "${app.platform} Token / Cookie 会话：${e.message ?: "获取失败"}"
+                                    } catch (e: Exception) {
+                                        if (e is AcquisitionIdentityMismatchException || (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试")) throw e
+                                        failures += "${app.platform} Token / Cookie 会话：${e.message ?: "获取失败"}"
+                                    }
+                                }
+                                if (acquired) break
+                            }
+                            if (acquired) {
+                                acquisitionResults = acquisitionResults + (target to "已获取")
+                                expectedRevision = repo.state.value.accounts.single { it.mid == current.mid }.revision
+                                selectedTargets = selectedTargets - target
+                                succeeded++
+                            } else {
+                                val detail = failures.take(8).joinToString("；").ifBlank { "没有可执行的授权路径" }
+                                acquisitionResults = acquisitionResults + (target to "全部 $target 授权路径均失败：$detail")
+                            }
                         } catch (e: CancellationException) {
                             throw e
+                        } catch (e: AcquisitionIdentityMismatchException) {
+                            throw e
+                        } catch (e: AcquisitionDeferredException) {
+                            throw e
+                        } catch (e: LoginFailure) {
+                            if (e.message?.contains("HTTP 429") == true || e.message?.contains("-412") == true) {
+                                throw AcquisitionDeferredException("B 站限流，已暂停后续授权尝试")
+                            }
+                            acquisitionResults = acquisitionResults + (target to (e.message ?: "获取失败"))
                         } catch (e: Exception) {
                             acquisitionResults = acquisitionResults + (target to (e.message ?: "获取失败"))
+                            if (e is AcquisitionIdentityMismatchException || e.message == "账号凭据已变化，请重新尝试") throw e
                         }
                     }
-                    acquisitionProgress = if (succeeded > 0) "获取完成" else "获取未完成"
+                    acquisitionProgress = if (succeeded == targets.size) "获取完成" else if (succeeded > 0) "部分获取成功" else "获取未完成"
                     status = if (succeeded > 0) {
                         if (acquiringNew) "新凭证获取完成" else "凭证补全完成"
                     } else "未能获取所选凭据"
@@ -251,16 +332,16 @@ class AccountDataActivity: ComponentActivity() {
                                     progress = acquisitionProgress,
                                     busy = busy,
                                     onSelectAll = {
-                                        val canAutoAcquire = authorizationAppCredential(a) != null &&
-                                            authorizationCookieSet(a) != null
-                                        selectedTargets = if (canAutoAcquire) {
-                                            buildSet {
-                                                if (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) }) add("TV Token")
-                                                val hasWebCookie = (a.webState != "已失效" && hasUsableWebSession(a.cookies)) ||
-                                                    a.webSessions.any { session -> hasUsableWebSession(session.cookies) }
-                                                if (acquiringNew || !hasWebCookie) add("WEB Cookie")
-                                            }
-                                        } else emptySet()
+                                        val hasAppToken = authorizationAppCredentials(a).isNotEmpty()
+                                        val canAcquireHdOrTv = hasAppToken && authorizationCookieSets(a, "HD Token").isNotEmpty()
+                                        val canAcquireWeb = hasAppToken && authorizationCookieSets(a, "WEB Cookie").isNotEmpty()
+                                        selectedTargets = buildSet {
+                                            if (canAcquireHdOrTv && (acquiringNew || a.appCredentials.none { it.platform in setOf("android_hd", "android", "android64") && isUsableAppCredential(it) })) add("HD Token")
+                                            if (canAcquireHdOrTv && (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) })) add("TV Token")
+                                            val hasWebCookie = (a.webState != "已失效" && hasUsableWebSession(a.cookies)) ||
+                                                a.webSessions.any { session -> hasUsableWebSession(session.cookies) }
+                                            if (canAcquireWeb && (acquiringNew || !hasWebCookie)) add("WEB Cookie")
+                                        }
                                     },
                                     onClear = { selectedTargets = emptySet() },
                                     onTry = { acquireSelected(a) },
@@ -290,23 +371,25 @@ class AccountDataActivity: ComponentActivity() {
                                                     TextButton(onClick = { copy(a.mid.toString()) }) { Text("复制 UID") }
                                                 }
                                                 if (a.note.isNotBlank()) Text(a.note)
-                                                Button(onClick = {
-                                                    acquiring = true
-                                                    acquiringNew = false
-                                                    selectedTargets = emptySet()
-                                                    acquisitionResults = emptyMap()
-                                                    acquisitionProgress = ""
-                                                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                                    Text("凭证补全")
-                                                }
-                                                OutlinedButton(onClick = {
-                                                    acquiring = true
-                                                    acquiringNew = true
-                                                    selectedTargets = emptySet()
-                                                    acquisitionResults = emptyMap()
-                                                    acquisitionProgress = ""
-                                                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                                    Text("获取新凭证")
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Button(onClick = {
+                                                        acquiring = true
+                                                        acquiringNew = false
+                                                        selectedTargets = emptySet()
+                                                        acquisitionResults = emptyMap()
+                                                        acquisitionProgress = ""
+                                                    }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                                        Text("凭证补全")
+                                                    }
+                                                    OutlinedButton(onClick = {
+                                                        acquiring = true
+                                                        acquiringNew = true
+                                                        selectedTargets = emptySet()
+                                                        acquisitionResults = emptyMap()
+                                                        acquisitionProgress = ""
+                                                    }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                                        Text("获取新凭证")
+                                                    }
                                                 }
                                                 FlowRow {
                                                     TextButton(onClick = { rename = true }, enabled = !busy) { Text("编辑备注") }
@@ -607,14 +690,11 @@ private fun isUsableAppCredential(credential: AppCredential): Boolean {
 
 private fun authorizationAppCredentials(account: BiliAccount): List<AppCredential> =
     account.appCredentials.filter { credential ->
-        credential.platform in setOf("android_hd", "android", "android64") && isUsableAppCredential(credential)
+        credential.platform in setOf("tv", "android_hd", "android", "android64") && isUsableAppCredential(credential)
     }.sortedWith(
         compareByDescending<AppCredential> { it.credentialId == account.defaultAppCredentialId }
             .thenByDescending { it.state == "已验证" }.thenByDescending { it.updatedAt }
     )
-
-private fun authorizationAppCredential(account: BiliAccount): AppCredential? =
-    authorizationAppCredentials(account).firstOrNull()
 
 private fun isUnexpiredCookie(cookie: CookieRecord): Boolean =
     cookie.expiresAt == null || cookie.expiresAt > System.currentTimeMillis()
@@ -630,18 +710,25 @@ private fun hasUsableWebSession(cookies: List<CookieRecord>): Boolean {
     }
 }
 
-private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? {
-    val cookieSets = listOf(account.cookies) + account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
-    return cookieSets.firstOrNull { cookies ->
-        val hasUsableCsrf = cookies.any {
-            it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it)
-        }
-        val uidCookies = cookies.filter { it.name == "DedeUserID" }
-        val uidMatches = uidCookies.all {
-            it.value.toLongOrNull() == account.mid
-        }
-        hasUsableCsrf && uidMatches
+private fun authorizationCookieSets(account: BiliAccount, target: String): List<List<CookieRecord>> {
+    val passportUrl = when (target) {
+        "WEB Cookie" -> "https://passport.bilibili.com/x/passport-login/web/qrcode/confirm".toHttpUrl()
+        "HD Token", "TV Token" -> "https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/confirm".toHttpUrl()
+        else -> return emptyList()
     }
+    val sessions = listOf(account.cookies) +
+        account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
+    return sessions.map { cookies -> cookies.filter(::isUnexpiredCookie) }
+        .filter { cookies ->
+            val csrf = cookies.filter {
+                it.name == "bili_jct" && it.value.isNotBlank() &&
+                    cookieHeader(listOf(it), passportUrl).isNotBlank()
+            }
+            val uid = cookies.filter { it.name == "DedeUserID" && it.value.isNotBlank() }
+            csrf.size == 1 &&
+                (uid.isEmpty() || (uid.size == 1 && uid.single().value.toLongOrNull() == account.mid))
+        }
+        .distinctBy { cookies -> cookies }
 }
 
 private data class MissingCredentialOption(
@@ -674,7 +761,9 @@ private fun CredentialCompletionPage(
     val currentWeb = account.webState != "已失效" && hasUsableWebSession(account.cookies)
     val historyWebCount = account.webSessions.count { session -> hasUsableWebSession(session.cookies) }
     val hasWeb = currentWeb || historyWebCount > 0
-    val canAutoAcquire = authorizationAppCredentials(account).isNotEmpty() && authorizationCookieSet(account) != null
+    val hasAppToken = authorizationAppCredentials(account).isNotEmpty()
+    val canAutoAcquire = hasAppToken && authorizationCookieSets(account, "WEB Cookie").isNotEmpty()
+    val canAcquireHdOrTv = hasAppToken && authorizationCookieSets(account, "HD Token").isNotEmpty()
 
     val available = listOf(
         Triple("HD Token", usableAndroidCredentials > 0, "${usableAndroidCredentials}/${androidCredentials.size} 组可用"),
@@ -684,35 +773,36 @@ private fun CredentialCompletionPage(
     val missing = if (includeExisting) {
         listOf(
             MissingCredentialOption(
-                "HD Token", false,
-                "通过 HD 二维码登录，为当前账号获取一份新的 HD Token。",
+                "HD Token", canAcquireHdOrTv,
+                if (canAcquireHdOrTv) "使用现有 APP Token 和 Cookie 会话获取 HD Token。"
+                else "缺少可用 APP Token 或 bili_jct，可改用扫码登录。",
                 "hd"
             ),
             MissingCredentialOption(
-                "TV Token", canAutoAcquire,
-                if (canAutoAcquire) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 TV Token。"
-                else "缺少可用的 Android 系列 Token 或 bili_jct，可改用 TV 扫码登录。",
+                "TV Token", canAcquireHdOrTv,
+                if (canAcquireHdOrTv) "使用现有 APP Token 和 Cookie 会话获取 TV Token。"
+                else "缺少可用 APP Token 或 bili_jct，可改用扫码登录。",
                 "tv"
             ),
             MissingCredentialOption(
                 "WEB Cookie", canAutoAcquire,
-                if (canAutoAcquire) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 WEB Cookie。"
-                else "缺少可用的 Android 系列 Token 或 bili_jct，可改用 WEB 扫码登录。",
+                if (canAutoAcquire) "使用现有 Token 和 Cookie 会话获取 WEB Cookie。"
+                else "缺少可用 Token 或 bili_jct，可改用扫码登录。",
                 "web"
             )
         )
     } else buildList {
         if (usableAndroidCredentials == 0) add(MissingCredentialOption(
-            "HD Token", false, "无法由现有 TV Token 或 WEB Cookie 自动生成，需要重新登录。", ""
+            "HD Token", canAcquireHdOrTv, if (canAcquireHdOrTv) "依次尝试所有可用 APP Token 与 Cookie 会话。" else "缺少可用授权凭据，需要重新登录。", "hd"
         ))
         if (usableTvCredentials == 0) add(MissingCredentialOption(
-            "TV Token", canAutoAcquire,
-            if (canAutoAcquire) "使用现有 HD Token 和 bili_jct 授权获取。" else "需要 HD Token 和 bili_jct，可改用 TV 扫码登录。",
+            "TV Token", canAcquireHdOrTv,
+            if (canAcquireHdOrTv) "使用现有 APP Token 和 Cookie 会话获取 TV Token。" else "缺少可用 APP Token 或 bili_jct，可改用 TV 扫码登录。",
             "tv"
         ))
         if (!hasWeb) add(MissingCredentialOption(
             "WEB Cookie", canAutoAcquire,
-            if (canAutoAcquire) "使用现有 HD Token 和 bili_jct 授权获取。" else "需要 HD Token 和 bili_jct，可改用 WEB 扫码登录。",
+            if (canAutoAcquire) "使用现有 APP Token 和 Cookie 会话获取 WEB Cookie。" else "缺少可用 APP Token 或 bili_jct，可改用 WEB 扫码登录。",
             "web"
         ))
     }
@@ -721,7 +811,7 @@ private fun CredentialCompletionPage(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("当前已有凭据：", style = MaterialTheme.typography.h6)
+        Text("已有凭证", style = MaterialTheme.typography.h6)
         if (available.none { it.second }) {
             Text("暂无凭据", style = MaterialTheme.typography.body2)
         } else {
@@ -745,11 +835,11 @@ private fun CredentialCompletionPage(
             Text(progress, color = MaterialTheme.colors.primary, style = MaterialTheme.typography.body2)
         }
         Text(
-            if (includeExisting) "选择要获取的新凭证：" else "根据已有的凭据，可以尝试获取（补全）以下凭据：",
+            if (includeExisting) "获取新凭证" else "凭证补全",
             style = MaterialTheme.typography.subtitle1
         )
         if (missing.isEmpty()) {
-            Text(if (includeExisting) "没有可用的获取目标。" else "已具备 HD Token、TV Token 和 WEB Cookie。")
+            Text(if (includeExisting) "暂无可获取项目" else "凭证已齐全")
         } else {
             missing.forEach { option ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -810,7 +900,7 @@ private fun CredentialCompletionPage(
             Text(if (busy) "正在获取" else "尝试获取选中")
         }
         Text(
-            if (includeExisting) "新获取的凭据会追加到当前账号，HD Token 需要完成一次二维码登录。" else "成功获取后会自动合并到当前账号。失败的项目会保留在下方，可重新尝试或改用登录方式。",
+            "成功后自动保存，失败项目可重试或扫码登录。",
             style = MaterialTheme.typography.caption,
             color = MaterialTheme.colors.onSurface.copy(alpha = .6f)
         )

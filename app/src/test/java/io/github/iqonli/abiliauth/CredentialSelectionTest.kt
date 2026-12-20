@@ -29,7 +29,7 @@ class CredentialSelectionTest {
     }
 
     @Test fun mismatchedCredentialUidIsRejectedAndRemainsLoginFailure() {
-        val error = assertThrows(AppCredentialRejected::class.java) {
+        val error = assertThrows(AppCredentialIdentityMismatch::class.java) {
             validateCredentialMid(456L, 123L)
         }
         assertTrue(error is LoginFailure)
