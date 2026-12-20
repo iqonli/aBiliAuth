@@ -127,7 +127,7 @@ class AccountDataActivity: ComponentActivity() {
                 if (targets.isEmpty()) return
                 work {
                     var succeeded = 0
-                    acquisitionProgress = "正在整理全部可用凭据"
+                    acquisitionProgress = "正在检查凭据"
                     var expectedRevision = account.revision
                     val service = CredentialCompletionService(this@AccountDataActivity)
 
@@ -154,7 +154,7 @@ class AccountDataActivity: ComponentActivity() {
                                     .thenByDescending { it.updatedAt }
                             )
                             if (sourceApps.isEmpty()) failures += "没有可用 APP Token"
-                            if (cookieSets.isEmpty()) failures += "没有包含 SESSDATA、bili_jct 且 UID 匹配的完整 Cookie 会话"
+                            if (cookieSets.isEmpty()) failures += "没有可用的 bili_jct 会话"
 
                             val orderedApps = mutableListOf<AppCredential>()
                             for (app in sourceApps) {
@@ -238,11 +238,11 @@ class AccountDataActivity: ComponentActivity() {
                                     if (latest.revision != expectedRevision) {
                                         throw IllegalStateException("账号凭据已变化，请重新尝试")
                                     }
-                                    acquisitionProgress = "$target：正在尝试第 ${cookieIndex + 1}/${cookieSets.size} 条 Cookie 独立授权路径"
+                                    acquisitionProgress = "$target：Cookie 授权 ${cookieIndex + 1}/${completeCookieSets.size}"
                                     try {
                                         val candidate = service.acquireWithCookie(target, latest, cookieSet)
                                         if (candidate.mid != null && candidate.mid != current.mid) {
-                                            throw IllegalStateException("授权返回 UID 不一致，拒绝保存")
+                                            throw AcquisitionIdentityMismatchException("授权返回 UID 不一致，拒绝保存")
                                         }
                                         val expectedPlatform = if (target == "HD Token") "android_hd" else "tv"
                                         val credential = candidate.apps.firstOrNull { it.platform == expectedPlatform }
@@ -267,7 +267,7 @@ class AccountDataActivity: ComponentActivity() {
                                         }
                                         failures += "Cookie 独立授权：${e.message ?: "获取失败"}"
                                     } catch (e: Exception) {
-                                        if (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试") throw e
+                                        if (e is AcquisitionIdentityMismatchException || (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试")) throw e
                                         failures += "Cookie 独立授权：${e.message ?: "获取失败"}"
                                     }
                                 }
@@ -298,7 +298,7 @@ class AccountDataActivity: ComponentActivity() {
                             if (e is AcquisitionIdentityMismatchException || e.message == "账号凭据已变化，请重新尝试") throw e
                         }
                     }
-                    acquisitionProgress = if (succeeded == targets.size) "所有目标均已获取" else if (succeeded > 0) "部分目标获取成功，其余路径均已尝试" else "所有目标的授权路径均已尝试"
+                    acquisitionProgress = if (succeeded == targets.size) "获取完成" else if (succeeded > 0) "部分获取成功" else "获取未完成"
                     status = if (succeeded > 0) {
                         if (acquiringNew) "新凭证获取完成" else "凭证补全完成"
                     } else "未能获取所选凭据"
@@ -869,7 +869,7 @@ private fun CredentialCompletionPage(
             Text(progress, color = MaterialTheme.colors.primary, style = MaterialTheme.typography.body2)
         }
         Text(
-            if (includeExisting) "选择要获取的凭证" else "选择需要补全的凭证",
+            if (includeExisting) "获取新凭证" else "凭证补全",
             style = MaterialTheme.typography.subtitle1
         )
         if (missing.isEmpty()) {
@@ -934,7 +934,7 @@ private fun CredentialCompletionPage(
             Text(if (busy) "正在获取" else "尝试获取选中")
         }
         Text(
-            if (includeExisting) "新获取的凭据会追加到当前账号，HD Token 需要完成一次二维码登录。" else "成功获取后会自动合并到当前账号。失败的项目会保留在下方，可重新尝试或改用登录方式。",
+            "成功后自动保存，失败项目可重试或扫码登录。",
             style = MaterialTheme.typography.caption,
             color = MaterialTheme.colors.onSurface.copy(alpha = .6f)
         )
