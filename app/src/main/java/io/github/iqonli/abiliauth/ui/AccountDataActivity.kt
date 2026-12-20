@@ -127,15 +127,26 @@ class AccountDataActivity: ComponentActivity() {
                     var succeeded = 0
                     acquisitionProgress = "正在准备凭据"
                     val current = repo.state.value.accounts.single { it.mid == account.mid }
-                    val sourceApp = authorizationAppCredential(current)
-                        ?: throw IllegalStateException("缺少可用的 Android 系列 Token，请改用扫码登录")
                     val sourceCookies = authorizationCookieSet(current)
-                        ?: throw IllegalStateException("缺少匹配当前 UID 的 bili_jct，无法使用现有凭据授权")
+                        ?: throw IllegalStateException("缺少未过期且匹配当前 UID 的 bili_jct，无法使用现有凭据授权")
                     val csrf = sourceCookies.first { it.name == "bili_jct" }.value
-                    val buvid = sourceCookies.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value.orEmpty()
-                        .ifBlank { sourceApp.buvid }
-                    validateAppCredential(sourceApp, current.mid)
                     val service = CredentialCompletionService(this@AccountDataActivity)
+                    var sourceApp: AppCredential? = null
+                    for (candidate in authorizationAppCredentials(current)) {
+                        try {
+                            validateAppCredential(candidate, current.mid)
+                            sourceApp = candidate
+                            break
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // The token may have been revoked remotely; try the next candidate.
+                        }
+                    }
+                    val selectedSourceApp = sourceApp
+                        ?: throw IllegalStateException("所有 Android 系列 Token 均无法通过验证，请改用扫码登录")
+                    val buvid = sourceCookies.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value.orEmpty()
+                        .ifBlank { selectedSourceApp.buvid }
                     var expectedRevision = current.revision
                     for (target in targets) {
                         try {
@@ -144,13 +155,13 @@ class AccountDataActivity: ComponentActivity() {
                             if (latest.revision != expectedRevision) throw IllegalStateException("账号凭据已变化，请重新尝试")
                             when (target) {
                                 "WEB Cookie" -> {
-                                    val candidate = service.acquireWeb(current, sourceApp, csrf)
+                                    val candidate = service.acquireWeb(current, selectedSourceApp, csrf)
                                     val validated = validateCandidate(candidate)
                                     if (validated.mid != current.mid) throw IllegalStateException("WEB 授权 UID 不一致")
                                     repo.save(validated.copy(source = "HD 授权 WEB"), expectedRevision = expectedRevision)
                                 }
                                 "TV Token" -> {
-                                    val candidate = service.acquireTv(current, sourceApp, csrf, buvid)
+                                    val candidate = service.acquireTv(current, selectedSourceApp, csrf, buvid)
                                     val credential = candidate.apps.firstOrNull { it.platform == "tv" }
                                         ?: throw IllegalStateException("TV 授权未返回 Token")
                                     validateAppCredential(credential, current.mid)
@@ -242,9 +253,9 @@ class AccountDataActivity: ComponentActivity() {
                                             authorizationCookieSet(a) != null
                                         selectedTargets = if (canAutoAcquire) {
                                             buildSet {
-                                                if (acquiringNew || a.appCredentials.none { it.platform == "tv" }) add("TV Token")
-                                                val hasWebCookie = a.cookies.any { it.name == "SESSDATA" } ||
-                                                    a.webSessions.any { session -> session.cookies.any { it.name == "SESSDATA" } }
+                                                if (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) }) add("TV Token")
+                                                val hasWebCookie = (a.webState != "已失效" && hasUsableWebSession(a.cookies)) ||
+                                                    a.webSessions.any { session -> hasUsableWebSession(session.cookies) }
                                                 if (acquiringNew || !hasWebCookie) add("WEB Cookie")
                                             }
                                         } else emptySet()
@@ -635,15 +646,17 @@ private fun CredentialCompletionPage(
     val androidCredentials = account.appCredentials.filter {
         it.platform in setOf("android_hd", "android", "android64")
     }
+    val usableAndroidCredentials = androidCredentials.count(::isUsableAppCredential)
     val tvCredentials = account.appCredentials.filter { it.platform == "tv" }
-    val currentWeb = account.cookies.any { it.name == "SESSDATA" }
-    val historyWebCount = account.webSessions.count { session -> session.cookies.any { it.name == "SESSDATA" } }
+    val usableTvCredentials = tvCredentials.count(::isUsableAppCredential)
+    val currentWeb = account.webState != "已失效" && hasUsableWebSession(account.cookies)
+    val historyWebCount = account.webSessions.count { session -> hasUsableWebSession(session.cookies) }
     val hasWeb = currentWeb || historyWebCount > 0
-    val canAutoAcquire = authorizationAppCredential(account) != null && authorizationCookieSet(account) != null
+    val canAutoAcquire = authorizationAppCredentials(account).isNotEmpty() && authorizationCookieSet(account) != null
 
     val available = listOf(
-        Triple("HD Token", androidCredentials.isNotEmpty(), "${androidCredentials.size} 组"),
-        Triple("TV Token", tvCredentials.isNotEmpty(), "${tvCredentials.size} 组"),
+        Triple("HD Token", usableAndroidCredentials > 0, "${usableAndroidCredentials}/${androidCredentials.size} 组可用"),
+        Triple("TV Token", usableTvCredentials > 0, "${usableTvCredentials}/${tvCredentials.size} 组可用"),
         Triple("WEB Cookie", hasWeb, if (hasWeb) "当前 ${if (currentWeb) "有" else "无"}，历史 $historyWebCount 组" else "")
     )
     val missing = if (includeExisting) {
@@ -667,10 +680,10 @@ private fun CredentialCompletionPage(
             )
         )
     } else buildList {
-        if (androidCredentials.isEmpty()) add(MissingCredentialOption(
+        if (usableAndroidCredentials == 0) add(MissingCredentialOption(
             "HD Token", false, "无法由现有 TV Token 或 WEB Cookie 自动生成，需要重新登录。", ""
         ))
-        if (tvCredentials.isEmpty()) add(MissingCredentialOption(
+        if (usableTvCredentials == 0) add(MissingCredentialOption(
             "TV Token", canAutoAcquire,
             if (canAutoAcquire) "使用现有 HD Token 和 bili_jct 授权获取。" else "需要 HD Token 和 bili_jct，可改用 TV 扫码登录。",
             "tv"
