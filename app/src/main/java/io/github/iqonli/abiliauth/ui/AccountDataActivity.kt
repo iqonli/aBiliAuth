@@ -212,9 +212,8 @@ class AccountDataActivity: ComponentActivity() {
                                                     ?: throw IllegalStateException("$target 授权未返回对应 Token")
                                                 try {
                                                     validateAppCredential(credential, current.mid)
-                                                } catch (e: AppCredentialRejected) {
-                                                    if (e.message?.contains("UID 不一致") == true) throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
-                                                    throw e
+                                                } catch (e: AppCredentialIdentityMismatch) {
+                                                    throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
                                                 }
                                                 repo.save(BiliAccount(
                                                     mid = current.mid,
