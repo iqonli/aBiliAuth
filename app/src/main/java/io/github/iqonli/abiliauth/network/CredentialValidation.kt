@@ -3,6 +3,8 @@ package io.github.iqonli.abiliauth.network
 
 import io.github.iqonli.abiliauth.data.AppCredential
 
+class AppCredentialRejected(message: String): Exception(message)
+
 /** Same validation contract as stage 1 AuthViewModel.validateApp; no login protocol changes. */
 suspend fun validateAppCredential(app: AppCredential,mid: Long?=null): Long {
     val params=mapOf("access_key" to app.accessToken,"ts" to AppSignUtils.getTimestamp().toString())
@@ -13,8 +15,13 @@ suspend fun validateAppCredential(app: AppCredential,mid: Long?=null): Long {
         "android64" -> AppSignUtils.signForAndroid64Login(params)
         else -> throw LoginFailure("Token 平台无效")
     }
-    val data=LoginHttp().api.get("https://passport.bilibili.com/api/oauth2/info",signed).json().checked()
-    val verified=data.num("mid")
-    if(verified<=0 || (mid!=null && verified!=mid)) throw LoginFailure("Token UID 不一致")
+    val response=LoginHttp().api.get("https://passport.bilibili.com/api/oauth2/info",signed).json()
+    val code=response.str("code")
+    if(code != "0") {
+        if(code == "-101") throw AppCredentialRejected("Token 已失效")
+        throw LoginFailure("请求失败 $code")
+    }
+    val verified=response.obj("data").num("mid")
+    if(verified<=0 || (mid!=null && verified!=mid)) throw AppCredentialRejected("Token UID 不一致")
     return verified
 }
