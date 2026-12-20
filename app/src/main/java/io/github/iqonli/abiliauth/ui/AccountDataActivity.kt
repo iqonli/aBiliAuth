@@ -735,10 +735,11 @@ private fun CredentialCompletionPage(
                                 color = MaterialTheme.colors.onSurface.copy(alpha = .65f)
                             )
                         }
-                        if (option.fallbackMode.isNotBlank()) {
+                        if (!option.canAutoAcquire || option.fallbackMode.isNotBlank()) {
                             TextButton(onClick = { onLogin(option.fallbackMode) }, enabled = !busy) {
                                 Text(when (option.fallbackMode) {
                                     "hd" -> "HD 二维码登录"
+                                    "" -> "前往登录"
                                     else -> "扫码登录"
                                 })
                             }
