@@ -132,8 +132,7 @@ internal class CredentialCompletionService(context: Context) {
             "app-key" to platform,
             "env" to "prod",
             "Origin" to "https://passport.bilibili.com",
-            "Buvid" to buvid,
-            "buvid" to buvid
+            "Buvid" to buvid
         )
     }
 
