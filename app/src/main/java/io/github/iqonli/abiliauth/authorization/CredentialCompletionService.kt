@@ -11,6 +11,8 @@ import io.github.iqonli.abiliauth.login.PiliPlusLoginIdentityStore
 import io.github.iqonli.abiliauth.login.QrTicket
 import io.github.iqonli.abiliauth.network.AppSignUtils
 import io.github.iqonli.abiliauth.network.LoginFailure
+import io.github.iqonli.abiliauth.network.cookieHeader
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.delay
 import java.io.IOException
 
@@ -19,6 +21,7 @@ import java.io.IOException
  * every invocation creates a fresh target QR and uses exactly one APP credential + one cookie set.
  */
 internal class AcquisitionDeferredException(message: String) : LoginFailure(message)
+internal class AcquisitionIdentityMismatchException(message: String) : IllegalStateException(message)
 
 internal class CredentialCompletionService(context: Context) {
     private val login = LoginEngine(context)
@@ -36,8 +39,9 @@ internal class CredentialCompletionService(context: Context) {
         require(app.accessToken.isNotBlank()) { "缺少 access_token" }
         val csrf = cookieSet.singleOrNull { it.name == "bili_jct" && it.value.isNotBlank() }?.value
             ?: throw LoginFailure("Cookie 会话缺少唯一有效 bili_jct")
-        val buvid = cookieSet.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value
-            .orEmpty().ifBlank { app.buvid.ifBlank { deviceBuvid } }
+        val buvid = app.buvid.ifBlank {
+            cookieSet.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value.orEmpty().ifBlank { deviceBuvid }
+        }
         val headers = clientHeaders(app.platform, buvid)
 
         return when (target) {
@@ -57,7 +61,8 @@ internal class CredentialCompletionService(context: Context) {
                 requireSuccess(api.checkWebQrCode(base, headers), "WEB 检查")
                 val scene = api.getWebQrScene(base, headers)
                 requireSuccess(QrAuthorizationResponse(scene.code, scene.message), "WEB 场景")
-                val confirm = api.confirmWebQrCode(
+                confirmAndPoll(ticket, "WEB 授权确认") {
+                    api.confirmWebQrCode(
                     signedParams(
                         ticket.key, app, csrf,
                         extra = mapOf(
@@ -70,7 +75,7 @@ internal class CredentialCompletionService(context: Context) {
                     ),
                     headers
                 )
-                confirmAndPoll(ticket, "WEB 授权确认") { confirm }
+                }
             }
             else -> throw LoginFailure("未知凭证目标：$target")
         }
@@ -90,9 +95,9 @@ internal class CredentialCompletionService(context: Context) {
             ?: throw LoginFailure("Cookie 会话缺少唯一 bili_jct")
         val uid = cookieSet.singleOrNull { it.name == "DedeUserID" }?.value?.toLongOrNull()
         if (uid != account.mid) throw LoginFailure("Cookie 会话 UID 不匹配")
-        val cookieHeader = cookieSet.filter { it.value.isNotBlank() && (it.expiresAt == null || it.expiresAt > System.currentTimeMillis()) }
-            .joinToString("; ") { "${it.name}=${it.value}" }
-        val validation = api.validateCookieSession(cookieHeader)
+        val validationCookie = cookieHeader(cookieSet, "https://api.bilibili.com/x/web-interface/nav".toHttpUrl())
+        if (validationCookie.isBlank()) throw LoginFailure("Cookie 会话不适用于 B 站验证接口")
+        val validation = api.validateCookieSession(validationCookie)
         if (validation.code == -412) throw AcquisitionDeferredException("Cookie 验证触发 B 站风控限流，已暂停后续授权尝试")
         val info = validation.data
         if (validation.code != 0 || info == null || !info.isLogin || info.mid != account.mid) {
@@ -116,7 +121,8 @@ internal class CredentialCompletionService(context: Context) {
                 "scanning_type" to "1"
             )
         )
-        val headers = clientHeaders("android_hd", buvid) + ("Cookie" to cookieHeader)
+        val passportCookie = cookieHeader(cookieSet, "https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/confirm".toHttpUrl())
+        val headers = clientHeaders("android_hd", buvid) + if (passportCookie.isBlank()) emptyMap() else mapOf("Cookie" to passportCookie)
         return confirmAndPoll(ticket, "$target Cookie 授权确认") {
             api.confirmTvQrCode(params, buvid, headers)
         }
@@ -209,7 +215,7 @@ internal class CredentialCompletionService(context: Context) {
             result.candidate?.let { return it }
             if (result.expired) throw LoginFailure("二维码已过期")
         }
-        throw LoginFailure("获取凭据超时")
+        throw AcquisitionDeferredException("二维码状态超过等待时限，结果未知，已停止切换授权路径")
     }
 
     private fun requireSuccess(response: QrAuthorizationResponse, endpoint: String) {
