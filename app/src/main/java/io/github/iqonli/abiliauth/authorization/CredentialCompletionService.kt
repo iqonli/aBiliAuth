@@ -81,53 +81,6 @@ internal class CredentialCompletionService(context: Context) {
         }
     }
 
-    /**
-     * Cookie-only TV/HD confirmation fallback. WEB scan confirmation requires access_key,
-     * so WEB attempts use each cookie session together with each available APP token instead.
-     */
-    suspend fun acquireWithCookie(
-        target: String,
-        account: BiliAccount,
-        cookieSet: List<CookieRecord>
-    ): LoginCandidate {
-        require(target == "HD Token" || target == "TV Token") { "该目标不支持 Cookie 单独授权" }
-        val csrf = cookieSet.singleOrNull { it.name == "bili_jct" && it.value.isNotBlank() }?.value
-            ?: throw LoginFailure("Cookie 会话缺少唯一 bili_jct")
-        val uid = cookieSet.singleOrNull { it.name == "DedeUserID" && it.value.isNotBlank() }?.value?.toLongOrNull()
-        if (uid != account.mid) throw LoginFailure("Cookie 会话 UID 不匹配")
-        val validationCookie = cookieHeader(cookieSet, "https://api.bilibili.com/x/web-interface/nav".toHttpUrl())
-        if (validationCookie.isBlank()) throw LoginFailure("Cookie 会话不适用于 B 站验证接口")
-        val validation = api.validateCookieSession(validationCookie)
-        if (validation.code == -412) throw AcquisitionDeferredException("Cookie 验证触发 B 站风控限流，已暂停后续授权尝试")
-        val info = validation.data
-        if (validation.code != 0 || info == null || !info.isLogin || info.mid != account.mid) {
-            throw LoginFailure("Cookie 会话验证失败或 UID 不匹配")
-        }
-        val buvid = cookieSet.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value
-            .orEmpty().ifBlank { deviceBuvid }
-        val ticket = login.qr(if (target == "HD Token") "hd" else "tv")
-        val params = AppSignUtils.signForAndroidHdLogin(
-            mapOf(
-                "access_key" to "",
-                "auth_code" to ticket.key,
-                "build" to "2001100",
-                "csrf" to csrf,
-                "disable_rcmd" to "0",
-                "local_id" to "0",
-                "mobi_app" to "android_hd",
-                "platform" to "android",
-                "statistics" to """{"appId":5,"platform":3,"version":"2.0.1","abtest":""}""",
-                "ts" to AppSignUtils.getTimestamp().toString(),
-                "scanning_type" to "1"
-            )
-        )
-        val passportCookie = cookieHeader(cookieSet, "https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/confirm".toHttpUrl())
-        val headers = clientHeaders("android_hd", buvid) + (if (passportCookie.isBlank()) emptyMap() else mapOf("Cookie" to passportCookie))
-        return confirmAndPoll(ticket, "$target Cookie 授权确认") {
-            api.confirmTvQrCode(params, buvid, headers)
-        }
-    }
-
     private fun clientHeaders(platform: String, buvid: String): Map<String, String> {
         val ua = when (platform) {
             "android_hd" -> "Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android model/android mobi_app/android_hd build/2001100 channel/master innerVer/2001100 osVer/14 network/2"
