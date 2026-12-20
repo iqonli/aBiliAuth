@@ -152,6 +152,12 @@ class AccountDataActivity: ComponentActivity() {
                                     throw e
                                 } catch (e: AppCredentialRejected) {
                                     failures += "${app.platform} Token：${e.message ?: "验证拒绝"}"
+                                } catch (e: LoginFailure) {
+                                    if (e.message?.contains("HTTP 429") == true || e.message?.contains("-412") == true) {
+                                        throw AcquisitionDeferredException("B 站限流，已暂停后续授权尝试")
+                                    }
+                                    failures += "${app.platform} Token 验证暂不可用：${e.message ?: "未知错误"}"
+                                    orderedApps += app
                                 } catch (e: Exception) {
                                     // A network/temporary validation error is not proof that a token is invalid.
                                     failures += "${app.platform} Token 验证暂不可用：${e.message ?: "未知错误"}"
@@ -201,6 +207,11 @@ class AccountDataActivity: ComponentActivity() {
                                         throw e
                                     } catch (e: AcquisitionDeferredException) {
                                         throw e
+                                    } catch (e: LoginFailure) {
+                                        if (e.message?.contains("HTTP 429") == true || e.message?.contains("-412") == true) {
+                                            throw AcquisitionDeferredException("B 站限流，已暂停后续授权尝试")
+                                        }
+                                        failures += "${app.platform} Token / Cookie 会话：${e.message ?: "获取失败"}"
                                     } catch (e: Exception) {
                                         if (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试") throw e
                                         failures += "${app.platform} Token / Cookie 会话：${e.message ?: "获取失败"}"
@@ -237,6 +248,11 @@ class AccountDataActivity: ComponentActivity() {
                                         throw e
                                     } catch (e: AcquisitionDeferredException) {
                                         throw e
+                                    } catch (e: LoginFailure) {
+                                        if (e.message?.contains("HTTP 429") == true || e.message?.contains("-412") == true) {
+                                            throw AcquisitionDeferredException("B 站限流，已暂停后续授权尝试")
+                                        }
+                                        failures += "Cookie 独立授权：${e.message ?: "获取失败"}"
                                     } catch (e: Exception) {
                                         if (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试") throw e
                                         failures += "Cookie 独立授权：${e.message ?: "获取失败"}"
@@ -257,6 +273,11 @@ class AccountDataActivity: ComponentActivity() {
                             throw e
                         } catch (e: AcquisitionDeferredException) {
                             throw e
+                        } catch (e: LoginFailure) {
+                            if (e.message?.contains("HTTP 429") == true || e.message?.contains("-412") == true) {
+                                throw AcquisitionDeferredException("B 站限流，已暂停后续授权尝试")
+                            }
+                            acquisitionResults = acquisitionResults + (target to (e.message ?: "获取失败"))
                         } catch (e: Exception) {
                             acquisitionResults = acquisitionResults + (target to (e.message ?: "获取失败"))
                             if (e.message == "账号凭据已变化，请重新尝试") throw e
