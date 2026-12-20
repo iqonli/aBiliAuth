@@ -24,8 +24,11 @@ jobs:
       - name: Restore signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ABILI_KEYSTORE_BASE64 }}
+          ABILI_STORE_PASSWORD: ${{ secrets.ABILI_STORE_PASSWORD }}
+          ABILI_KEY_ALIAS: ${{ secrets.ABILI_KEY_ALIAS }}
+          ABILI_KEY_PASSWORD: ${{ secrets.ABILI_KEY_PASSWORD }}
         run: |
-          test -n "$KEYSTORE_BASE64" || { echo 'Missing ABILI_KEYSTORE_BASE64'; exit 1; }
+          test -n "$KEYSTORE_BASE64" && test -n "$ABILI_STORE_PASSWORD" && test -n "$ABILI_KEY_ALIAS" && test -n "$ABILI_KEY_PASSWORD" || { echo 'Missing signing Secrets'; exit 1; }
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/iqonli-1.jks"
       - name: Build signed ABI APKs
