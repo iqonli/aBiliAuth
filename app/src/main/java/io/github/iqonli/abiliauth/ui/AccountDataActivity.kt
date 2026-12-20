@@ -696,9 +696,6 @@ private fun authorizationAppCredentials(account: BiliAccount): List<AppCredentia
             .thenByDescending { it.state == "已验证" }.thenByDescending { it.updatedAt }
     )
 
-private fun authorizationAppCredential(account: BiliAccount): AppCredential? =
-    authorizationAppCredentials(account).firstOrNull()
-
 private fun isUnexpiredCookie(cookie: CookieRecord): Boolean =
     cookie.expiresAt == null || cookie.expiresAt > System.currentTimeMillis()
 
@@ -713,26 +710,18 @@ private fun hasUsableWebSession(cookies: List<CookieRecord>): Boolean {
     }
 }
 
-private fun authorizationCookieSets(
-    account: BiliAccount,
-    requireSession: Boolean = false
-): List<List<CookieRecord>> {
+private fun authorizationCookieSets(account: BiliAccount): List<List<CookieRecord>> {
     val sessions = listOf(account.cookies) +
         account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
     return sessions.map { cookies -> cookies.filter(::isUnexpiredCookie) }
         .filter { cookies ->
-            val sessdata = cookies.filter { it.name == "SESSDATA" && it.value.isNotBlank() }
             val csrf = cookies.filter { it.name == "bili_jct" && it.value.isNotBlank() }
             val uid = cookies.filter { it.name == "DedeUserID" && it.value.isNotBlank() }
             csrf.size == 1 &&
                 (uid.isEmpty() || (uid.size == 1 && uid.single().value.toLongOrNull() == account.mid)) &&
-                (!requireSession || (sessdata.size == 1 && uid.size == 1 && uid.single().value.toLongOrNull() == account.mid))
         }
         .distinctBy { cookies -> cookies }
 }
-
-private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? =
-    authorizationCookieSets(account).firstOrNull()
 
 private data class MissingCredentialOption(
     val name: String,
