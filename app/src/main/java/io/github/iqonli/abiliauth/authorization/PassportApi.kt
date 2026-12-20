@@ -14,7 +14,7 @@ internal class PassportApi {
     private val api = LoginHttp().api
     private val defaultHeaders = mapOf(
         "User-Agent" to "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/15 network/2",
-        "app-key" to AppSignUtils.ANDROID64_APP_KEY,
+        "app-key" to "android64",
         "env" to "prod"
     )
 
