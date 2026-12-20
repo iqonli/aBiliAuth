@@ -195,7 +195,14 @@ class AccountDataActivity: ComponentActivity() {
                                         }
                                         when (target) {
                                             "WEB Cookie" -> {
-                                                val validated = validateCandidate(candidate)
+                                                val validated = try {
+                                                    validateCandidate(candidate)
+                                                } catch (e: LoginFailure) {
+                                                    if (e.message?.contains("UID 不一致") == true) {
+                                                        throw AcquisitionIdentityMismatchException(e.message ?: "授权 UID 不一致")
+                                                    }
+                                                    throw e
+                                                }
                                                 if (validated.mid != current.mid) throw AcquisitionIdentityMismatchException("WEB 授权 UID 不一致")
                                                 repo.save(validated.copy(source = "${app.platform} Token 授权 WEB"),
                                                     expectedRevision = expectedRevision)
@@ -204,7 +211,11 @@ class AccountDataActivity: ComponentActivity() {
                                                 val expectedPlatform = if (target == "HD Token") "android_hd" else "tv"
                                                 val credential = candidate.apps.firstOrNull { it.platform == expectedPlatform }
                                                     ?: throw IllegalStateException("$target 授权未返回对应 Token")
-                                                validateAppCredential(credential, current.mid)
+                                                try {
+                                                    validateAppCredential(credential, current.mid)
+                                                } catch (e: AppCredentialRejected) {
+                                                    throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
+                                                }
                                                 repo.save(BiliAccount(
                                                     mid = current.mid,
                                                     name = current.name,
@@ -247,7 +258,11 @@ class AccountDataActivity: ComponentActivity() {
                                         val expectedPlatform = if (target == "HD Token") "android_hd" else "tv"
                                         val credential = candidate.apps.firstOrNull { it.platform == expectedPlatform }
                                             ?: throw IllegalStateException("$target Cookie 授权未返回对应 Token")
-                                        validateAppCredential(credential, current.mid)
+                                        try {
+                                            validateAppCredential(credential, current.mid)
+                                        } catch (e: AppCredentialRejected) {
+                                            throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
+                                        }
                                         repo.save(BiliAccount(
                                             mid = current.mid,
                                             name = current.name,
