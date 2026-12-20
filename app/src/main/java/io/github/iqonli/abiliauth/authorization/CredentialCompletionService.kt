@@ -52,7 +52,7 @@ internal class CredentialCompletionService(context: Context) {
             "TV Token" -> {
                 val ticket = login.qr("tv")
                 val params = signedParams(ticket.key, app, csrf, "auth_code", mapOf("scanning_type" to "1"))
-                confirmAndPoll(ticket, "TV 授权确认") { api.confirmTvQrCode(params, buvid, headers) }
+                confirmAndPoll(ticket, "TV 授权确认") { api.confirmTvQrCode(params, buvid) }
             }
             "WEB Cookie" -> {
                 val ticket = login.qr("web")
