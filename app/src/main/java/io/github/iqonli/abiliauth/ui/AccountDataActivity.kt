@@ -101,6 +101,7 @@ class AccountDataActivity: ComponentActivity() {
             val account = state.accounts.find { it.mid == mid }
             var tab by rememberSaveable { mutableStateOf(0) }
             var acquiring by rememberSaveable { mutableStateOf(false) }
+            var acquiringNew by rememberSaveable { mutableStateOf(false) }
             var selectedTargets by remember(mid) { mutableStateOf(setOf<String>()) }
             var acquisitionResults by remember(mid) { mutableStateOf(emptyMap<String, String>()) }
             var acquisitionProgress by remember(mid) { mutableStateOf("") }
@@ -181,7 +182,7 @@ class AccountDataActivity: ComponentActivity() {
             }
             val snackbar = remember { SnackbarHostState() }
             BackHandler(manage && mid==null) {manage=false;selected=emptySet()}
-            BackHandler(acquiring) { if (!busy) acquiring = false }
+            BackHandler(acquiring) { if (!busy) { acquiring = false; acquiringNew = false } }
             LaunchedEffect(Unit) { work { repo.load(); ready = true } }
             LaunchedEffect(status) {
                 val message = status
@@ -214,7 +215,7 @@ class AccountDataActivity: ComponentActivity() {
                     TopAppBar(
                         backgroundColor = MaterialTheme.colors.surface,
                         contentColor = MaterialTheme.colors.onSurface,
-                        title = { Text(if (acquiring) "获取更多凭据" else if (mid == null) "备份与恢复" else account?.displayName ?: "账号") },
+                        title = { Text(if (acquiring) if (acquiringNew) "获取新凭证" else "凭证补全" else if (mid == null) "备份与恢复" else account?.displayName ?: "账号") },
                         navigationIcon = { IconButton(onClick = { if (acquiring) acquiring = false else finish() }, enabled = !busy) { Icon(Icons.Default.ArrowBack, "返回") } }
                     )
                 }
@@ -229,6 +230,7 @@ class AccountDataActivity: ComponentActivity() {
                             if (acquiring) {
                                 CredentialCompletionPage(
                                     account = a,
+                                    includeExisting = acquiringNew,
                                     selectedTargets = selectedTargets,
                                     onSelectionChange = { name, checked ->
                                         selectedTargets = if (checked) selectedTargets + name else selectedTargets - name
@@ -241,10 +243,10 @@ class AccountDataActivity: ComponentActivity() {
                                         val hasCsrf = authorizationCookieSet(a) != null
                                         selectedTargets = if (hasHdSource && hasCsrf) {
                                             buildSet {
-                                                if (a.appCredentials.none { it.platform == "tv" }) add("TV Token")
+                                                if (includeExisting || a.appCredentials.none { it.platform == "tv" }) add("TV Token")
                                                 val hasWebCookie = a.cookies.any { it.name == "SESSDATA" } ||
                                                     a.webSessions.any { session -> session.cookies.any { it.name == "SESSDATA" } }
-                                                if (!hasWebCookie) add("WEB Cookie")
+                                                if (includeExisting || !hasWebCookie) add("WEB Cookie")
                                             }
                                         } else emptySet()
                                     },
@@ -278,11 +280,21 @@ class AccountDataActivity: ComponentActivity() {
                                                 if (a.note.isNotBlank()) Text(a.note)
                                                 Button(onClick = {
                                                     acquiring = true
+                                                    acquiringNew = false
                                                     selectedTargets = emptySet()
                                                     acquisitionResults = emptyMap()
                                                     acquisitionProgress = ""
                                                 }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                                    Text("获取更多凭据")
+                                                    Text("凭证补全")
+                                                }
+                                                OutlinedButton(onClick = {
+                                                    acquiring = true
+                                                    acquiringNew = true
+                                                    selectedTargets = emptySet()
+                                                    acquisitionResults = emptyMap()
+                                                    acquisitionProgress = ""
+                                                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                                                    Text("获取新凭证")
                                                 }
                                                 FlowRow {
                                                     TextButton(onClick = { rename = true }, enabled = !busy) { Text("编辑备注") }
@@ -595,6 +607,7 @@ private data class MissingCredentialOption(
 @Composable
 private fun CredentialCompletionPage(
     account: BiliAccount,
+    includeExisting: Boolean,
     selectedTargets: Set<String>,
     onSelectionChange: (String, Boolean) -> Unit,
     results: Map<String, String>,
@@ -619,7 +632,27 @@ private fun CredentialCompletionPage(
         Triple("TV Token", tvCredentials.isNotEmpty(), "${tvCredentials.size} 组"),
         Triple("WEB Cookie", hasWeb, if (hasWeb) "当前 ${if (currentWeb) "有" else "无"}，历史 $historyWebCount 组" else "")
     )
-    val missing = buildList {
+    val missing = if (includeExisting) {
+        listOf(
+            MissingCredentialOption(
+                "HD Token", false,
+                "通过 HD 二维码登录，为当前账号获取一份新的 HD Token。",
+                "hd"
+            ),
+            MissingCredentialOption(
+                "TV Token", canAutoAcquire,
+                if (canAutoAcquire) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 TV Token。"
+                else "缺少可用的 Android 系列 Token 或 bili_jct，可改用 TV 扫码登录。",
+                "tv"
+            ),
+            MissingCredentialOption(
+                "WEB Cookie", canAutoAcquire,
+                if (canAutoAcquire) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 WEB Cookie。"
+                else "缺少可用的 Android 系列 Token 或 bili_jct，可改用 WEB 扫码登录。",
+                "web"
+            )
+        )
+    } else buildList {
         if (androidCredentials.isEmpty()) add(MissingCredentialOption(
             "HD Token", false, "无法由现有 TV Token 或 WEB Cookie 自动生成，需要重新登录。", ""
         ))
@@ -663,11 +696,11 @@ private fun CredentialCompletionPage(
             Text(progress, color = MaterialTheme.colors.primary, style = MaterialTheme.typography.body2)
         }
         Text(
-            "根据已有的凭据，可以尝试获取（补全）以下凭据：",
+            if (includeExisting) "选择要获取的新凭证：" else "根据已有的凭据，可以尝试获取（补全）以下凭据：",
             style = MaterialTheme.typography.subtitle1
         )
         if (missing.isEmpty()) {
-            Text("已具备 HD Token、TV Token 和 WEB Cookie。")
+            Text(if (includeExisting) "没有可用的获取目标。" else "已具备 HD Token、TV Token 和 WEB Cookie。")
         } else {
             missing.forEach { option ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -690,7 +723,11 @@ private fun CredentialCompletionPage(
                         }
                         if (!option.canAutoAcquire) {
                             TextButton(onClick = { onLogin(option.fallbackMode) }, enabled = !busy) {
-                                Text(if (option.fallbackMode.isBlank()) "前往登录" else "扫码登录")
+                                Text(when (option.fallbackMode) {
+                                    "hd" -> "HD 二维码登录"
+                                    "" -> "前往登录"
+                                    else -> "扫码登录"
+                                })
                             }
                         }
                     }
@@ -724,7 +761,7 @@ private fun CredentialCompletionPage(
             Text(if (busy) "正在获取" else "尝试获取选中")
         }
         Text(
-            "成功获取后会自动合并到当前账号。失败的项目会保留在下方，可重新尝试或改用登录方式。",
+            if (includeExisting) "新获取的凭据会追加到当前账号，不会替换已有凭据；HD Token 需要完成一次二维码登录。" else "成功获取后会自动合并到当前账号。失败的项目会保留在下方，可重新尝试或改用登录方式。",
             style = MaterialTheme.typography.caption,
             color = MaterialTheme.colors.onSurface.copy(alpha = .6f)
         )
