@@ -726,7 +726,7 @@ private fun authorizationCookieSets(account: BiliAccount, target: String): List<
             }
             val uid = cookies.filter { it.name == "DedeUserID" && it.value.isNotBlank() }
             csrf.size == 1 &&
-                (uid.isEmpty() || (uid.size == 1 && uid.single().value.toLongOrNull() == account.mid)) &&
+                (uid.isEmpty() || (uid.size == 1 && uid.single().value.toLongOrNull() == account.mid))
         }
         .distinctBy { cookies -> cookies }
 }
