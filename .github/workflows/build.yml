@@ -31,6 +31,23 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+      - name: Verify debug ABI APK outputs
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          output_dir="app/build/outputs/apk/debug"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            mapfile -t apks < <(find "$output_dir" -maxdepth 1 -type f -name "*${abi}-debug.apk" -print)
+            if [ "${#apks[@]}" -ne 1 ]; then
+              echo "Expected exactly one debug APK for ${abi}, found ${#apks[@]}"
+              find "$output_dir" -maxdepth 1 -type f -name '*.apk' -print
+              exit 1
+            fi
+          done
+          if find "$output_dir" -maxdepth 1 -type f -iname '*universal*.apk' | grep -q .; then
+            echo "Universal debug APK must not be generated"
+            exit 1
+          fi
       - name: Restore iqonli-1 signing key
         if: github.event_name != 'pull_request'
         env:
