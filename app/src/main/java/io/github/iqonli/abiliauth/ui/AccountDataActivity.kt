@@ -214,7 +214,8 @@ class AccountDataActivity: ComponentActivity() {
                                                 try {
                                                     validateAppCredential(credential, current.mid)
                                                 } catch (e: AppCredentialRejected) {
-                                                    throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
+                                                    if (e.message?.contains("UID 不一致") == true) throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
+                                                    throw e
                                                 }
                                                 repo.save(BiliAccount(
                                                     mid = current.mid,
@@ -261,7 +262,8 @@ class AccountDataActivity: ComponentActivity() {
                                         try {
                                             validateAppCredential(credential, current.mid)
                                         } catch (e: AppCredentialRejected) {
-                                            throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
+                                            if (e.message?.contains("UID 不一致") == true) throw AcquisitionIdentityMismatchException(e.message ?: "新 Token UID 不一致")
+                                            throw e
                                         }
                                         repo.save(BiliAccount(
                                             mid = current.mid,
@@ -380,9 +382,10 @@ class AccountDataActivity: ComponentActivity() {
                                     onSelectAll = {
                                         val hasCookieSession = authorizationCookieSets(a).isNotEmpty()
                                         val hasAppToken = authorizationAppCredentials(a).isNotEmpty()
+                                        val canAcquireHdOrTv = (hasAppToken && hasCookieSession) || authorizationCookieSets(a, requireSession = true).isNotEmpty()
                                         selectedTargets = buildSet {
-                                            if (hasCookieSession && (acquiringNew || a.appCredentials.none { it.platform in setOf("android_hd", "android", "android64") && isUsableAppCredential(it) })) add("HD Token")
-                                            if (hasCookieSession && (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) })) add("TV Token")
+                                            if (canAcquireHdOrTv && (acquiringNew || a.appCredentials.none { it.platform in setOf("android_hd", "android", "android64") && isUsableAppCredential(it) })) add("HD Token")
+                                            if (canAcquireHdOrTv && (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) })) add("TV Token")
                                             val hasWebCookie = (a.webState != "已失效" && hasUsableWebSession(a.cookies)) ||
                                                 a.webSessions.any { session -> hasUsableWebSession(session.cookies) }
                                             if (hasAppToken && hasCookieSession && (acquiringNew || !hasWebCookie)) add("WEB Cookie")
@@ -812,7 +815,7 @@ private fun CredentialCompletionPage(
     val hasCookieSession = authorizationCookieSets(account).isNotEmpty()
     val hasAppToken = authorizationAppCredentials(account).isNotEmpty()
     val canAutoAcquire = hasAppToken && hasCookieSession
-    val canAcquireHdOrTv = hasCookieSession || authorizationCookieSets(account, requireSession = true).isNotEmpty()
+    val canAcquireHdOrTv = (hasAppToken && hasCookieSession) || authorizationCookieSets(account, requireSession = true).isNotEmpty()
 
     val available = listOf(
         Triple("HD Token", usableAndroidCredentials > 0, "${usableAndroidCredentials}/${androidCredentials.size} 组可用"),
