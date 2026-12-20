@@ -139,7 +139,18 @@ class AccountDataActivity: ComponentActivity() {
                                 throw IllegalStateException("账号凭据已变化，请重新尝试")
                             }
                             val cookieSets = authorizationCookieSets(current)
-                            val sourceApps = authorizationAppCredentials(current)
+                            val platformPriority = when (target) {
+                                "HD Token" -> listOf("android_hd", "android64", "android", "tv")
+                                "TV Token" -> listOf("tv", "android_hd", "android64", "android")
+                                "WEB Cookie" -> listOf("android64", "android_hd", "android", "tv")
+                                else -> emptyList()
+                            }
+                            val sourceApps = authorizationAppCredentials(current).sortedWith(
+                                compareBy<AppCredential> { platformPriority.indexOf(it.platform).let { index -> if (index < 0) Int.MAX_VALUE else index } }
+                                    .thenByDescending { it.credentialId == current.defaultAppCredentialId }
+                                    .thenByDescending { it.state == "已验证" }
+                                    .thenByDescending { it.updatedAt }
+                            )
                             if (sourceApps.isEmpty()) failures += "没有可用 APP Token"
                             if (cookieSets.isEmpty()) failures += "没有包含 SESSDATA、bili_jct 且 UID 匹配的完整 Cookie 会话"
 
