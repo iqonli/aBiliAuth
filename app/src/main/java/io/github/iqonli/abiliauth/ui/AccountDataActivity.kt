@@ -761,7 +761,7 @@ private fun CredentialCompletionPage(
             Text(if (busy) "正在获取" else "尝试获取选中")
         }
         Text(
-            if (includeExisting) "新获取的凭据会追加到当前账号，不会替换已有凭据；HD Token 需要完成一次二维码登录。" else "成功获取后会自动合并到当前账号。失败的项目会保留在下方，可重新尝试或改用登录方式。",
+            if (includeExisting) "新获取的凭据会追加到当前账号，HD Token 需要完成一次二维码登录。" else "成功获取后会自动合并到当前账号。失败的项目会保留在下方，可重新尝试或改用登录方式。",
             style = MaterialTheme.typography.caption,
             color = MaterialTheme.colors.onSurface.copy(alpha = .6f)
         )
