@@ -86,13 +86,11 @@ internal class CredentialCompletionService(context: Context) {
         cookieSet: List<CookieRecord>
     ): LoginCandidate {
         require(target == "HD Token" || target == "TV Token") { "该目标不支持 Cookie 单独授权" }
-        val sessdata = cookieSet.singleOrNull { it.name == "SESSDATA" && it.value.isNotBlank() }
-            ?: throw LoginFailure("Cookie 会话缺少唯一 SESSDATA")
         val csrf = cookieSet.singleOrNull { it.name == "bili_jct" && it.value.isNotBlank() }?.value
             ?: throw LoginFailure("Cookie 会话缺少唯一 bili_jct")
         val uid = cookieSet.singleOrNull { it.name == "DedeUserID" }?.value?.toLongOrNull()
         if (uid != account.mid) throw LoginFailure("Cookie 会话 UID 不匹配")
-        val cookieHeader = cookieSet.filter { it.value.isNotBlank() }
+        val cookieHeader = cookieSet.filter { it.value.isNotBlank() && (it.expiresAt == null || it.expiresAt > System.currentTimeMillis()) }
             .joinToString("; ") { "${it.name}=${it.value}" }
         val validation = api.validateCookieSession(cookieHeader)
         val info = validation.data
@@ -135,7 +133,7 @@ internal class CredentialCompletionService(context: Context) {
         }
         return mapOf(
             "User-Agent" to ua,
-            "app-key" to appKey,
+            "app-key" to platform,
             "env" to "prod",
             "Origin" to "https://passport.bilibili.com",
             "Buvid" to buvid,
