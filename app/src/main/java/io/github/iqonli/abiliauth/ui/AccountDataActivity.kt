@@ -320,16 +320,15 @@ class AccountDataActivity: ComponentActivity() {
                                     progress = acquisitionProgress,
                                     busy = busy,
                                     onSelectAll = {
-                                        val canAutoAcquire = authorizationAppCredential(a) != null &&
-                                            authorizationCookieSets(a).isNotEmpty()
-                                        selectedTargets = if (canAutoAcquire) {
-                                            buildSet {
-                                                if (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) }) add("TV Token")
-                                                val hasWebCookie = (a.webState != "已失效" && hasUsableWebSession(a.cookies)) ||
-                                                    a.webSessions.any { session -> hasUsableWebSession(session.cookies) }
-                                                if (acquiringNew || !hasWebCookie) add("WEB Cookie")
-                                            }
-                                        } else emptySet()
+                                        val hasCookieSession = authorizationCookieSets(a).isNotEmpty()
+                                        val hasAppToken = authorizationAppCredentials(a).isNotEmpty()
+                                        selectedTargets = buildSet {
+                                            if (hasCookieSession && (acquiringNew || a.appCredentials.none { it.platform in setOf("android_hd", "android", "android64") && isUsableAppCredential(it) })) add("HD Token")
+                                            if (hasCookieSession && (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) })) add("TV Token")
+                                            val hasWebCookie = (a.webState != "已失效" && hasUsableWebSession(a.cookies)) ||
+                                                a.webSessions.any { session -> hasUsableWebSession(session.cookies) }
+                                            if (hasAppToken && hasCookieSession && (acquiringNew || !hasWebCookie)) add("WEB Cookie")
+                                        }
                                     },
                                     onClear = { selectedTargets = emptySet() },
                                     onTry = { acquireSelected(a) },
@@ -746,7 +745,10 @@ private fun CredentialCompletionPage(
     val currentWeb = account.webState != "已失效" && hasUsableWebSession(account.cookies)
     val historyWebCount = account.webSessions.count { session -> hasUsableWebSession(session.cookies) }
     val hasWeb = currentWeb || historyWebCount > 0
-    val canAutoAcquire = authorizationAppCredentials(account).isNotEmpty() && authorizationCookieSets(account).isNotEmpty()
+    val hasCookieSession = authorizationCookieSets(account).isNotEmpty()
+    val hasAppToken = authorizationAppCredentials(account).isNotEmpty()
+    val canAutoAcquire = hasAppToken && hasCookieSession
+    val canAcquireHdOrTv = hasCookieSession
 
     val available = listOf(
         Triple("HD Token", usableAndroidCredentials > 0, "${usableAndroidCredentials}/${androidCredentials.size} 组可用"),
@@ -756,14 +758,14 @@ private fun CredentialCompletionPage(
     val missing = if (includeExisting) {
         listOf(
             MissingCredentialOption(
-                "HD Token", canAutoAcquire,
-                if (canAutoAcquire) "依次尝试所有可用 APP Token 与 Cookie 会话，为当前账号获取新的 HD Token。"
+                "HD Token", canAcquireHdOrTv,
+                if (canAcquireHdOrTv) "依次尝试所有可用 APP Token 与 Cookie 会话，为当前账号获取新的 HD Token。"
                 else "缺少可用 APP Token 或完整 Cookie 会话，可改用 HD 扫码登录。",
                 "hd"
             ),
             MissingCredentialOption(
-                "TV Token", canAutoAcquire,
-                if (canAutoAcquire) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 TV Token。"
+                "TV Token", canAcquireHdOrTv,
+                if (canAcquireHdOrTv) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 TV Token。"
                 else "缺少可用的 Android 系列 Token 或 bili_jct，可改用 TV 扫码登录。",
                 "tv"
             ),
@@ -776,11 +778,11 @@ private fun CredentialCompletionPage(
         )
     } else buildList {
         if (usableAndroidCredentials == 0) add(MissingCredentialOption(
-            "HD Token", canAutoAcquire, if (canAutoAcquire) "依次尝试所有可用 APP Token 与 Cookie 会话。" else "缺少可用授权凭据，需要重新登录。", "hd"
+            "HD Token", canAcquireHdOrTv, if (canAcquireHdOrTv) "依次尝试所有可用 APP Token 与 Cookie 会话。" else "缺少可用授权凭据，需要重新登录。", "hd"
         ))
         if (usableTvCredentials == 0) add(MissingCredentialOption(
-            "TV Token", canAutoAcquire,
-            if (canAutoAcquire) "使用现有 HD Token 和 bili_jct 授权获取。" else "需要 HD Token 和 bili_jct，可改用 TV 扫码登录。",
+            "TV Token", canAcquireHdOrTv,
+            if (canAcquireHdOrTv) "使用现有 HD Token 和 bili_jct 授权获取。" else "需要 HD Token 和 bili_jct，可改用 TV 扫码登录。",
             "tv"
         ))
         if (!hasWeb) add(MissingCredentialOption(
