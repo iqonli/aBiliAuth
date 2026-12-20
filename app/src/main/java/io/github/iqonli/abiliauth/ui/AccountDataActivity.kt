@@ -205,6 +205,40 @@ class AccountDataActivity: ComponentActivity() {
                                 }
                                 if (acquired) break
                             }
+                            if (!acquired && target in setOf("HD Token", "TV Token")) {
+                                for ((cookieIndex, cookieSet) in cookieSets.withIndex()) {
+                                    val latest = repo.state.value.accounts.single { it.mid == current.mid }
+                                    if (latest.revision != expectedRevision) {
+                                        throw IllegalStateException("账号凭据已变化，请重新尝试")
+                                    }
+                                    acquisitionProgress = "$target：正在尝试第 ${cookieIndex + 1}/${cookieSets.size} 条 Cookie 独立授权路径"
+                                    try {
+                                        val candidate = service.acquireWithCookie(target, latest, cookieSet)
+                                        if (candidate.mid != null && candidate.mid != current.mid) {
+                                            throw IllegalStateException("授权返回 UID 不一致，拒绝保存")
+                                        }
+                                        val expectedPlatform = if (target == "HD Token") "android_hd" else "tv"
+                                        val credential = candidate.apps.firstOrNull { it.platform == expectedPlatform }
+                                            ?: throw IllegalStateException("$target Cookie 授权未返回对应 Token")
+                                        validateAppCredential(credential, current.mid)
+                                        repo.save(BiliAccount(
+                                            mid = current.mid,
+                                            name = current.name,
+                                            appCredentials = listOf(credential.copy(state = "已验证")),
+                                            source = "Cookie 会话独立授权 $target",
+                                            webState = "未添加"
+                                        ), expectedRevision = expectedRevision)
+                                        acquired = true
+                                        break
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        if (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试") throw e
+                                        failures += "Cookie 独立授权：${e.message ?: "获取失败"}"
+                                    }
+                                }
+                            }
+
                             if (acquired) {
                                 acquisitionResults = acquisitionResults + (target to "已获取")
                                 expectedRevision = repo.state.value.accounts.single { it.mid == current.mid }.revision
