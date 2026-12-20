@@ -740,15 +740,14 @@ private fun hasUsableWebSession(cookies: List<CookieRecord>): Boolean {
 private fun authorizationCookieSets(account: BiliAccount): List<List<CookieRecord>> {
     val sessions = listOf(account.cookies) +
         account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
-    return sessions.filter { cookies ->
-        val sessdata = cookies.filter { it.name == "SESSDATA" && it.value.isNotBlank() && isUnexpiredCookie(it) }
-        val csrf = cookies.filter { it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it) }
-        val uid = cookies.filter { it.name == "DedeUserID" && it.value.isNotBlank() && isUnexpiredCookie(it) }
-        sessdata.size == 1 && csrf.size == 1 && uid.size == 1 && uid.single().value.toLongOrNull() == account.mid
-    }.distinctBy { cookies ->
-        cookies.filter { it.name in setOf("SESSDATA", "bili_jct", "DedeUserID") }
-            .map { it.name to it.value }.sortedBy { it.first }
-    }
+    return sessions.map { cookies -> cookies.filter(::isUnexpiredCookie) }
+        .filter { cookies ->
+            val sessdata = cookies.filter { it.name == "SESSDATA" && it.value.isNotBlank() }
+            val csrf = cookies.filter { it.name == "bili_jct" && it.value.isNotBlank() }
+            val uid = cookies.filter { it.name == "DedeUserID" && it.value.isNotBlank() }
+            sessdata.size == 1 && csrf.size == 1 && uid.size == 1 && uid.single().value.toLongOrNull() == account.mid
+        }
+        .distinctBy { cookies -> cookies }
 }
 
 private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? =
