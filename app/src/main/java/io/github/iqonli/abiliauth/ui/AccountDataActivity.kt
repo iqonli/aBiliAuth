@@ -638,7 +638,7 @@ private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? {
             it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it)
         }
         val uidCookies = cookies.filter { it.name == "DedeUserID" }
-        val uidMatches = uidCookies.isEmpty() || uidCookies.any {
+        val uidMatches = uidCookies.all {
             it.value.toLongOrNull() == account.mid
         }
         hasUsableCsrf && uidMatches
