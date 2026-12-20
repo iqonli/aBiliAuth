@@ -3,7 +3,8 @@ package io.github.iqonli.abiliauth.network
 
 import io.github.iqonli.abiliauth.data.AppCredential
 
-class AppCredentialRejected(message: String): LoginFailure(message)
+open class AppCredentialRejected(message: String): LoginFailure(message)
+class AppCredentialIdentityMismatch(message: String): AppCredentialRejected(message)
 
 /** Same validation contract as stage 1 AuthViewModel.validateApp; no login protocol changes. */
 suspend fun validateAppCredential(app: AppCredential,mid: Long?=null): Long {
@@ -28,6 +29,6 @@ suspend fun validateAppCredential(app: AppCredential,mid: Long?=null): Long {
 /** Distinguishes malformed success responses from credentials belonging to another account. */
 internal fun validateCredentialMid(verified: Long, expectedMid: Long?): Long {
     if (verified <= 0) throw LoginFailure("Token 验证响应缺少有效 UID")
-    if (expectedMid != null && verified != expectedMid) throw AppCredentialRejected("Token UID 不一致")
+    if (expectedMid != null && verified != expectedMid) throw AppCredentialIdentityMismatch("Token UID 不一致")
     return verified
 }
