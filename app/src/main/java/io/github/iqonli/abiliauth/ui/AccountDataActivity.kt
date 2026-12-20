@@ -129,7 +129,9 @@ class AccountDataActivity: ComponentActivity() {
                     val current = repo.state.value.accounts.single { it.mid == account.mid }
                     val sourceCookies = authorizationCookieSet(current)
                         ?: throw IllegalStateException("缺少未过期且匹配当前 UID 的 bili_jct，无法使用现有凭据授权")
-                    val csrf = sourceCookies.first { it.name == "bili_jct" }.value
+                    val csrf = sourceCookies.first {
+                        it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it)
+                    }.value
                     val service = CredentialCompletionService(this@AccountDataActivity)
                     var sourceApp: AppCredential? = null
                     for (candidate in authorizationAppCredentials(current)) {
@@ -139,8 +141,9 @@ class AccountDataActivity: ComponentActivity() {
                             break
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (_: Exception) {
-                            // The token may have been revoked remotely; try the next candidate.
+                        } catch (e: LoginFailure) {
+                            if (!isRejectedAppCredential(e)) throw e
+                            // Explicitly rejected credentials may be skipped in favor of the next candidate.
                         }
                     }
                     val selectedSourceApp = sourceApp
@@ -618,20 +621,33 @@ private fun isUnexpiredCookie(cookie: CookieRecord): Boolean =
     cookie.expiresAt == null || cookie.expiresAt > System.currentTimeMillis()
 
 private fun hasUsableWebSession(cookies: List<CookieRecord>): Boolean {
-    val sessdata = cookies.firstOrNull { it.name == "SESSDATA" && it.value.isNotBlank() } ?: return false
-    if (!isUnexpiredCookie(sessdata)) return false
-    val csrf = cookies.firstOrNull { it.name == "bili_jct" }
-    return csrf == null || (csrf.value.isNotBlank() && isUnexpiredCookie(csrf))
+    val hasSessdata = cookies.any {
+        it.name == "SESSDATA" && it.value.isNotBlank() && isUnexpiredCookie(it)
+    }
+    if (!hasSessdata) return false
+    val csrfCookies = cookies.filter { it.name == "bili_jct" }
+    return csrfCookies.isEmpty() || csrfCookies.any {
+        it.value.isNotBlank() && isUnexpiredCookie(it)
+    }
 }
 
 private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? {
     val cookieSets = listOf(account.cookies) + account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
     return cookieSets.firstOrNull { cookies ->
-        val csrf = cookies.firstOrNull { it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it) }
-        val uidCookie = cookies.firstOrNull { it.name == "DedeUserID" }
-        val uidMatches = uidCookie == null || uidCookie.value.toLongOrNull() == account.mid
-        csrf != null && uidMatches
+        val hasUsableCsrf = cookies.any {
+            it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it)
+        }
+        val uidCookies = cookies.filter { it.name == "DedeUserID" }
+        val uidMatches = uidCookies.isEmpty() || uidCookies.any {
+            it.value.toLongOrNull() == account.mid
+        }
+        hasUsableCsrf && uidMatches
     }
+}
+
+private fun isRejectedAppCredential(failure: LoginFailure): Boolean {
+    val message = failure.message.orEmpty()
+    return message.contains("请求失败 -101") || message.contains("Token UID 不一致")
 }
 
 private data class MissingCredentialOption(
