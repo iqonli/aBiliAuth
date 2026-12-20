@@ -141,8 +141,7 @@ class AccountDataActivity: ComponentActivity() {
                             break
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (e: LoginFailure) {
-                            if (!isRejectedAppCredential(e)) throw e
+                        } catch (_: AppCredentialRejected) {
                             // Explicitly rejected credentials may be skipped in favor of the next candidate.
                         }
                     }
@@ -643,11 +642,6 @@ private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? {
         }
         hasUsableCsrf && uidMatches
     }
-}
-
-private fun isRejectedAppCredential(failure: LoginFailure): Boolean {
-    val message = failure.message.orEmpty()
-    return message.contains("请求失败 -101") || message.contains("Token UID 不一致")
 }
 
 private data class MissingCredentialOption(
