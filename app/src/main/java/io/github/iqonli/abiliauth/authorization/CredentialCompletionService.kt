@@ -13,6 +13,8 @@ import io.github.iqonli.abiliauth.network.AppSignUtils
 import io.github.iqonli.abiliauth.network.LoginFailure
 import io.github.iqonli.abiliauth.network.cookieHeader
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import io.github.iqonli.abiliauth.network.cookieHeader
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.delay
 import java.io.IOException
 
@@ -37,11 +39,20 @@ internal class CredentialCompletionService(context: Context) {
         require(account.mid > 0L) { "UID 无效" }
         require(app.platform in setOf("tv", "android_hd", "android", "android64")) { "Token 平台无效" }
         require(app.accessToken.isNotBlank()) { "缺少 access_token" }
-        val csrf = cookieSet.singleOrNull { it.name == "bili_jct" && it.value.isNotBlank() }?.value
-            ?: throw LoginFailure("Cookie 会话缺少唯一有效 bili_jct")
-        val buvid = app.buvid.ifBlank {
-            cookieSet.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value.orEmpty().ifBlank { deviceBuvid }
+        val passportUrl = when (target) {
+            "WEB Cookie" -> "https://passport.bilibili.com/x/passport-login/web/qrcode/confirm".toHttpUrl()
+            "HD Token", "TV Token" -> "https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/confirm".toHttpUrl()
+            else -> throw LoginFailure("未知凭证目标：$target")
         }
+        val csrf = cookieSet.singleOrNull {
+            it.name == "bili_jct" && it.value.isNotBlank() &&
+                cookieHeader(listOf(it), passportUrl).isNotBlank()
+        }?.value ?: throw LoginFailure("Cookie 会话缺少适用于授权接口的 bili_jct")
+        val cookieBuvid = cookieSet.singleOrNull {
+            it.name == "buvid3" && it.value.isNotBlank() &&
+                cookieHeader(listOf(it), passportUrl).isNotBlank()
+        }?.value.orEmpty()
+        val buvid = app.buvid.ifBlank { cookieBuvid.ifBlank { deviceBuvid } }
 
         return when (target) {
             "HD Token" -> {
