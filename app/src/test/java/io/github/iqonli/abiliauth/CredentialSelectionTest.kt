@@ -20,25 +20,17 @@ class CredentialSelectionTest {
         assertNull(CredentialSelection.choose(BiliAccount(1,appCredentials=listOf(AppCredential("tv","token",state="已失效")))))
     }
 
-@Test fun malformedCredentialUidResponseIsNotClassifiedAsRejectedToken() {
-        val error = try {
+    @Test fun malformedCredentialUidResponseIsNotClassifiedAsRejectedToken() {
+        val error = assertThrows(LoginFailure::class.java) {
             validateCredentialMid(0, 123L)
-            fail("Expected LoginFailure")
-            return
-        } catch (e: LoginFailure) {
-            e
         }
         assertFalse(error is AppCredentialRejected)
         assertEquals("Token 验证响应缺少有效 UID", error.message)
     }
 
     @Test fun mismatchedCredentialUidIsRejectedAndRemainsLoginFailure() {
-        val error = try {
+        val error = assertThrows(AppCredentialRejected::class.java) {
             validateCredentialMid(456L, 123L)
-            fail("Expected AppCredentialRejected")
-            return
-        } catch (e: AppCredentialRejected) {
-            e
         }
         assertTrue(error is LoginFailure)
         assertEquals("Token UID 不一致", error.message)
