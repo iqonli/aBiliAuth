@@ -216,7 +216,7 @@ class AccountDataActivity: ComponentActivity() {
                         backgroundColor = MaterialTheme.colors.surface,
                         contentColor = MaterialTheme.colors.onSurface,
                         title = { Text(if (acquiring) if (acquiringNew) "获取新凭证" else "凭证补全" else if (mid == null) "备份与恢复" else account?.displayName ?: "账号") },
-                        navigationIcon = { IconButton(onClick = { if (acquiring) acquiring = false else finish() }, enabled = !busy) { Icon(Icons.Default.ArrowBack, "返回") } }
+                        navigationIcon = { IconButton(onClick = { if (acquiring) { acquiring = false; acquiringNew = false } else finish() }, enabled = !busy) { Icon(Icons.Default.ArrowBack, "返回") } }
                     )
                 }
             ) { padding ->
@@ -330,8 +330,8 @@ class AccountDataActivity: ComponentActivity() {
                                                 Text("${credentials.size} 组凭据", style = MaterialTheme.typography.h6)
                                                 if (credentials.isEmpty()) {
                                                     Text("未添加")
-                                                    OutlinedButton(onClick = { acquiring = true; selectedTargets = emptySet() }) {
-                                                        Text("获取更多凭据")
+                                                    OutlinedButton(onClick = { acquiring = true; acquiringNew = false; selectedTargets = emptySet(); acquisitionResults = emptyMap(); acquisitionProgress = "" }) {
+                                                        Text("凭证补全")
                                                     }
                                                 }
                                                 credentials.forEach { c ->
@@ -379,7 +379,7 @@ class AccountDataActivity: ComponentActivity() {
                                                 }
                                                 if (a.cookies.isEmpty()) {
                                                     Text("未添加", style = MaterialTheme.typography.body2)
-                                                    OutlinedButton(onClick = { acquiring = true; selectedTargets = emptySet() }, enabled = !busy) { Text("获取更多凭据") }
+                                                    OutlinedButton(onClick = { acquiring = true; acquiringNew = false; selectedTargets = emptySet(); acquisitionResults = emptyMap(); acquisitionProgress = "" }, enabled = !busy) { Text("凭证补全") }
                                                 } else if (a.webState == "已登录") {
                                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                                         Text("已登录", style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f))
