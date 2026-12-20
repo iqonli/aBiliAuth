@@ -42,13 +42,12 @@ internal class CredentialCompletionService(context: Context) {
         val buvid = app.buvid.ifBlank {
             cookieSet.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value.orEmpty().ifBlank { deviceBuvid }
         }
-        val headers = clientHeaders(app.platform, buvid)
 
         return when (target) {
             "HD Token" -> {
                 val ticket = login.qr("hd")
                 val params = signedParams(ticket.key, app, csrf, "auth_code", mapOf("scanning_type" to "1"))
-                confirmAndPoll(ticket, "HD 授权确认") { api.confirmTvQrCode(params, buvid, headers) }
+                confirmAndPoll(ticket, "HD 授权确认") { api.confirmTvQrCode(params, buvid) }
             }
             "TV Token" -> {
                 val ticket = login.qr("tv")
@@ -58,8 +57,8 @@ internal class CredentialCompletionService(context: Context) {
             "WEB Cookie" -> {
                 val ticket = login.qr("web")
                 val base = signedParams(ticket.key, app, csrf)
-                requireSuccess(api.checkWebQrCode(base, headers), "WEB 检查")
-                val scene = api.getWebQrScene(base, headers)
+                requireSuccess(api.checkWebQrCode(base), "WEB 检查")
+                val scene = api.getWebQrScene(base)
                 requireSuccess(QrAuthorizationResponse(scene.code, scene.message), "WEB 场景")
                 confirmAndPoll(ticket, "WEB 授权确认") {
                     api.confirmWebQrCode(
@@ -73,26 +72,11 @@ internal class CredentialCompletionService(context: Context) {
                                 "verify_key" to ""
                             )
                         ),
-                        headers
                     )
                 }
             }
             else -> throw LoginFailure("未知凭证目标：$target")
         }
-    }
-
-    private fun clientHeaders(platform: String, buvid: String): Map<String, String> {
-        val ua = when (platform) {
-            "android_hd" -> "Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android model/android mobi_app/android_hd build/2001100 channel/master innerVer/2001100 osVer/14 network/2"
-            else -> "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/15 network/2"
-        }
-        return mapOf(
-            "User-Agent" to ua,
-            "app-key" to platform,
-            "env" to "prod",
-            "Origin" to "https://passport.bilibili.com",
-            "Buvid" to buvid
-        )
     }
 
     private fun signedParams(
