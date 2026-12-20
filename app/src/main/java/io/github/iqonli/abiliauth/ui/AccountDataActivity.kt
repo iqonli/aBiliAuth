@@ -139,7 +139,7 @@ class AccountDataActivity: ComponentActivity() {
                             if (current.revision != expectedRevision) {
                                 throw IllegalStateException("账号凭据已变化，请重新尝试")
                             }
-                            val cookieSets = authorizationCookieSets(current)
+                            val cookieSets = authorizationCookieSets(current, target)
                             val platformPriority = when (target) {
                                 "HD Token" -> listOf("android_hd", "android64", "android", "tv")
                                 "TV Token" -> listOf("tv", "android_hd", "android64", "android")
@@ -332,15 +332,15 @@ class AccountDataActivity: ComponentActivity() {
                                     progress = acquisitionProgress,
                                     busy = busy,
                                     onSelectAll = {
-                                        val hasCookieSession = authorizationCookieSets(a).isNotEmpty()
                                         val hasAppToken = authorizationAppCredentials(a).isNotEmpty()
-                                        val canAcquireHdOrTv = hasAppToken && hasCookieSession
+                                        val canAcquireHdOrTv = hasAppToken && authorizationCookieSets(a, "HD Token").isNotEmpty()
+                                        val canAcquireWeb = hasAppToken && authorizationCookieSets(a, "WEB Cookie").isNotEmpty()
                                         selectedTargets = buildSet {
                                             if (canAcquireHdOrTv && (acquiringNew || a.appCredentials.none { it.platform in setOf("android_hd", "android", "android64") && isUsableAppCredential(it) })) add("HD Token")
                                             if (canAcquireHdOrTv && (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) })) add("TV Token")
                                             val hasWebCookie = (a.webState != "已失效" && hasUsableWebSession(a.cookies)) ||
                                                 a.webSessions.any { session -> hasUsableWebSession(session.cookies) }
-                                            if (hasAppToken && hasCookieSession && (acquiringNew || !hasWebCookie)) add("WEB Cookie")
+                                            if (canAcquireWeb && (acquiringNew || !hasWebCookie)) add("WEB Cookie")
                                         }
                                     },
                                     onClear = { selectedTargets = emptySet() },
@@ -710,12 +710,20 @@ private fun hasUsableWebSession(cookies: List<CookieRecord>): Boolean {
     }
 }
 
-private fun authorizationCookieSets(account: BiliAccount): List<List<CookieRecord>> {
+private fun authorizationCookieSets(account: BiliAccount, target: String): List<List<CookieRecord>> {
+    val passportUrl = when (target) {
+        "WEB Cookie" -> "https://passport.bilibili.com/x/passport-login/web/qrcode/confirm".toHttpUrl()
+        "HD Token", "TV Token" -> "https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/confirm".toHttpUrl()
+        else -> return emptyList()
+    }
     val sessions = listOf(account.cookies) +
         account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
     return sessions.map { cookies -> cookies.filter(::isUnexpiredCookie) }
         .filter { cookies ->
-            val csrf = cookies.filter { it.name == "bili_jct" && it.value.isNotBlank() }
+            val csrf = cookies.filter {
+                it.name == "bili_jct" && it.value.isNotBlank() &&
+                    cookieHeader(listOf(it), passportUrl).isNotBlank()
+            }
             val uid = cookies.filter { it.name == "DedeUserID" && it.value.isNotBlank() }
             csrf.size == 1 &&
                 (uid.isEmpty() || (uid.size == 1 && uid.single().value.toLongOrNull() == account.mid)) &&
@@ -753,10 +761,9 @@ private fun CredentialCompletionPage(
     val currentWeb = account.webState != "已失效" && hasUsableWebSession(account.cookies)
     val historyWebCount = account.webSessions.count { session -> hasUsableWebSession(session.cookies) }
     val hasWeb = currentWeb || historyWebCount > 0
-    val hasCookieSession = authorizationCookieSets(account).isNotEmpty()
     val hasAppToken = authorizationAppCredentials(account).isNotEmpty()
-    val canAutoAcquire = hasAppToken && hasCookieSession
-    val canAcquireHdOrTv = hasAppToken && hasCookieSession
+    val canAutoAcquire = hasAppToken && authorizationCookieSets(account, "WEB Cookie").isNotEmpty()
+    val canAcquireHdOrTv = hasAppToken && authorizationCookieSets(account, "HD Token").isNotEmpty()
 
     val available = listOf(
         Triple("HD Token", usableAndroidCredentials > 0, "${usableAndroidCredentials}/${androidCredentials.size} 组可用"),
@@ -768,7 +775,7 @@ private fun CredentialCompletionPage(
             MissingCredentialOption(
                 "HD Token", canAcquireHdOrTv,
                 if (canAcquireHdOrTv) "使用现有 APP Token 和 Cookie 会话获取 HD Token。"
-                else "缺少 bili_jct，可改用扫码登录。",
+                else "缺少可用 APP Token 或 bili_jct，可改用扫码登录。",
                 "hd"
             ),
             MissingCredentialOption(
@@ -790,12 +797,12 @@ private fun CredentialCompletionPage(
         ))
         if (usableTvCredentials == 0) add(MissingCredentialOption(
             "TV Token", canAcquireHdOrTv,
-            if (canAcquireHdOrTv) "使用现有 HD Token 和 bili_jct 授权获取。" else "需要 HD Token 和 bili_jct，可改用 TV 扫码登录。",
+            if (canAcquireHdOrTv) "使用现有 APP Token 和 Cookie 会话获取 TV Token。" else "缺少可用 APP Token 或 bili_jct，可改用 TV 扫码登录。",
             "tv"
         ))
         if (!hasWeb) add(MissingCredentialOption(
             "WEB Cookie", canAutoAcquire,
-            if (canAutoAcquire) "使用现有 HD Token 和 bili_jct 授权获取。" else "需要 HD Token 和 bili_jct，可改用 WEB 扫码登录。",
+            if (canAutoAcquire) "使用现有 APP Token 和 Cookie 会话获取 WEB Cookie。" else "缺少可用 APP Token 或 bili_jct，可改用 WEB 扫码登录。",
             "web"
         ))
     }
