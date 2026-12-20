@@ -122,7 +122,7 @@ internal class CredentialCompletionService(context: Context) {
             )
         )
         val passportCookie = cookieHeader(cookieSet, "https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/confirm".toHttpUrl())
-        val headers = clientHeaders("android_hd", buvid) + if (passportCookie.isBlank()) emptyMap() else mapOf("Cookie" to passportCookie)
+        val headers = clientHeaders("android_hd", buvid) + (if (passportCookie.isBlank()) emptyMap() else mapOf("Cookie" to passportCookie))
         return confirmAndPoll(ticket, "$target Cookie 授权确认") {
             api.confirmTvQrCode(params, buvid, headers)
         }
