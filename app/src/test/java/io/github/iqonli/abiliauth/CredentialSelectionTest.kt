@@ -1,3 +1,32 @@
+
+    @Test fun malformedCredentialUidResponseIsNotClassifiedAsRejectedToken() {
+        val error = try {
+            validateCredentialMid(0, 123L)
+            fail("Expected LoginFailure")
+            return
+        } catch (e: LoginFailure) {
+            e
+        }
+        assertFalse(error is AppCredentialRejected)
+        assertEquals("Token 验证响应缺少有效 UID", error.message)
+    }
+
+    @Test fun mismatchedCredentialUidIsRejectedAndRemainsLoginFailure() {
+        val error = try {
+            validateCredentialMid(456L, 123L)
+            fail("Expected AppCredentialRejected")
+            return
+        } catch (e: AppCredentialRejected) {
+            e
+        }
+        assertTrue(error is LoginFailure)
+        assertEquals("Token UID 不一致", error.message)
+    }
+
+    @Test fun validCredentialUidIsReturned() {
+        assertEquals(123L, validateCredentialMid(123L, 123L))
+        assertEquals(123L, validateCredentialMid(123L, null))
+    }
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.iqonli.abiliauth
 import io.github.iqonli.abiliauth.data.*
