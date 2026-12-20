@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.iqonli.abiliauth
 import io.github.iqonli.abiliauth.data.*
+import io.github.iqonli.abiliauth.network.*
 import org.junit.Assert.*
 import org.junit.Test
 class CredentialSelectionTest {
