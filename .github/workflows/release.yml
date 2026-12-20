@@ -27,7 +27,7 @@ jobs:
         run: |
           test -n "$KEYSTORE_BASE64" || { echo 'Missing ABILI_KEYSTORE_BASE64'; exit 1; }
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/iqonli-1.jks"
-      - name: Build signed APK
+      - name: Build signed ABI APKs
         env:
           ABILI_KEYSTORE: ${{ runner.temp }}/iqonli-1.jks
           ABILI_STORE_PASSWORD: ${{ secrets.ABILI_STORE_PASSWORD }}
@@ -36,15 +36,48 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease
-          for apk in app/build/outputs/apk/release/*.apk; do
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+
+      - name: Verify ABI APK outputs
+                run: |
+          set -euo pipefail
+          output_dir="app/build/outputs/apk/release"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            mapfile -t apks < <(find "$output_dir" -maxdepth 1 -type f -name "*${abi}*.apk" -print)
+            if [ "${#apks[@]}" -ne 1 ]; then
+              echo "Expected exactly one APK for ${abi}, found ${#apks[@]}"
+              find "$output_dir" -maxdepth 1 -type f -name '*.apk' -print
+              exit 1
+            fi
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "${apks[0]}"
           done
+          if find "$output_dir" -maxdepth 1 -type f -iname '*universal*.apk' | grep -q .; then
+            echo "Universal APK must not be generated"
+            exit 1
+          fi
           python3 scripts/apk_sizes.py
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Upload arm64-v8a APK
+                uses: actions/upload-artifact@v4
         with:
-          name: aBiliAuth-iqonli-1
-          path: app/build/outputs/apk/release/*.apk
+          name: aBiliAuth-iqonli-1-arm64-v8a
+          path: app/build/outputs/apk/release/*arm64-v8a*.apk
+          if-no-files-found: error
+      - name: Upload armeabi-v7a APK
+                uses: actions/upload-artifact@v4
+        with:
+          name: aBiliAuth-iqonli-1-armeabi-v7a
+          path: app/build/outputs/apk/release/*armeabi-v7a*.apk
+          if-no-files-found: error
+      - name: Upload x86 APK
+                uses: actions/upload-artifact@v4
+        with:
+          name: aBiliAuth-iqonli-1-x86
+          path: app/build/outputs/apk/release/*x86*.apk
+          if-no-files-found: error
+      - name: Upload x86_64 APK
+                uses: actions/upload-artifact@v4
+        with:
+          name: aBiliAuth-iqonli-1-x86_64
+          path: app/build/outputs/apk/release/*x86_64*.apk
           if-no-files-found: error
       - name: Remove signing key
         if: always()
