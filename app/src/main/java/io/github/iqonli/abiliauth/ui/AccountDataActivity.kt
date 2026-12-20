@@ -33,6 +33,7 @@ import androidx.lifecycle.lifecycleScope
 import io.github.iqonli.abiliauth.AuthApplication
 import io.github.iqonli.abiliauth.data.*
 import io.github.iqonli.abiliauth.authorization.CredentialCompletionService
+import io.github.iqonli.abiliauth.authorization.AcquisitionDeferredException
 import io.github.iqonli.abiliauth.login.validateCandidate
 import io.github.iqonli.abiliauth.network.*
 import kotlinx.coroutines.*
@@ -198,6 +199,8 @@ class AccountDataActivity: ComponentActivity() {
                                         break
                                     } catch (e: CancellationException) {
                                         throw e
+                                    } catch (e: AcquisitionDeferredException) {
+                                        throw e
                                     } catch (e: Exception) {
                                         if (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试") throw e
                                         failures += "${app.platform} Token / Cookie 会话：${e.message ?: "获取失败"}"
@@ -232,6 +235,8 @@ class AccountDataActivity: ComponentActivity() {
                                         break
                                     } catch (e: CancellationException) {
                                         throw e
+                                    } catch (e: AcquisitionDeferredException) {
+                                        throw e
                                     } catch (e: Exception) {
                                         if (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试") throw e
                                         failures += "Cookie 独立授权：${e.message ?: "获取失败"}"
@@ -249,6 +254,8 @@ class AccountDataActivity: ComponentActivity() {
                                 acquisitionResults = acquisitionResults + (target to "全部 $target 授权路径均失败：$detail")
                             }
                         } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: AcquisitionDeferredException) {
                             throw e
                         } catch (e: Exception) {
                             acquisitionResults = acquisitionResults + (target to (e.message ?: "获取失败"))
