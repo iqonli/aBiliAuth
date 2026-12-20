@@ -34,6 +34,7 @@ import io.github.iqonli.abiliauth.AuthApplication
 import io.github.iqonli.abiliauth.data.*
 import io.github.iqonli.abiliauth.authorization.CredentialCompletionService
 import io.github.iqonli.abiliauth.authorization.AcquisitionDeferredException
+import io.github.iqonli.abiliauth.authorization.AcquisitionIdentityMismatchException
 import io.github.iqonli.abiliauth.login.validateCandidate
 import io.github.iqonli.abiliauth.network.*
 import kotlinx.coroutines.*
@@ -139,6 +140,7 @@ class AccountDataActivity: ComponentActivity() {
                                 throw IllegalStateException("账号凭据已变化，请重新尝试")
                             }
                             val cookieSets = authorizationCookieSets(current)
+                            val completeCookieSets = authorizationCookieSets(current, requireSession = true)
                             val platformPriority = when (target) {
                                 "HD Token" -> listOf("android_hd", "android64", "android", "tv")
                                 "TV Token" -> listOf("tv", "android_hd", "android64", "android")
@@ -189,12 +191,12 @@ class AccountDataActivity: ComponentActivity() {
                                     try {
                                         val candidate = service.acquire(target, latest, app, cookieSet)
                                         if (candidate.mid != null && candidate.mid != current.mid) {
-                                            throw IllegalStateException("授权返回 UID 不一致，拒绝保存")
+                                            throw AcquisitionIdentityMismatchException("授权返回 UID 不一致，拒绝保存")
                                         }
                                         when (target) {
                                             "WEB Cookie" -> {
                                                 val validated = validateCandidate(candidate)
-                                                if (validated.mid != current.mid) throw IllegalStateException("WEB 授权 UID 不一致")
+                                                if (validated.mid != current.mid) throw AcquisitionIdentityMismatchException("WEB 授权 UID 不一致")
                                                 repo.save(validated.copy(source = "${app.platform} Token 授权 WEB"),
                                                     expectedRevision = expectedRevision)
                                             }
@@ -224,14 +226,14 @@ class AccountDataActivity: ComponentActivity() {
                                         }
                                         failures += "${app.platform} Token / Cookie 会话：${e.message ?: "获取失败"}"
                                     } catch (e: Exception) {
-                                        if (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试") throw e
+                                        if (e is AcquisitionIdentityMismatchException || (e is IllegalStateException && e.message == "账号凭据已变化，请重新尝试")) throw e
                                         failures += "${app.platform} Token / Cookie 会话：${e.message ?: "获取失败"}"
                                     }
                                 }
                                 if (acquired) break
                             }
                             if (!acquired && target in setOf("HD Token", "TV Token")) {
-                                for ((cookieIndex, cookieSet) in cookieSets.withIndex()) {
+                                for ((cookieIndex, cookieSet) in completeCookieSets.withIndex()) {
                                     val latest = repo.state.value.accounts.single { it.mid == current.mid }
                                     if (latest.revision != expectedRevision) {
                                         throw IllegalStateException("账号凭据已变化，请重新尝试")
@@ -282,6 +284,8 @@ class AccountDataActivity: ComponentActivity() {
                             }
                         } catch (e: CancellationException) {
                             throw e
+                        } catch (e: AcquisitionIdentityMismatchException) {
+                            throw e
                         } catch (e: AcquisitionDeferredException) {
                             throw e
                         } catch (e: LoginFailure) {
@@ -291,7 +295,7 @@ class AccountDataActivity: ComponentActivity() {
                             acquisitionResults = acquisitionResults + (target to (e.message ?: "获取失败"))
                         } catch (e: Exception) {
                             acquisitionResults = acquisitionResults + (target to (e.message ?: "获取失败"))
-                            if (e.message == "账号凭据已变化，请重新尝试") throw e
+                            if (e is AcquisitionIdentityMismatchException || e.message == "账号凭据已变化，请重新尝试") throw e
                         }
                     }
                     acquisitionProgress = if (succeeded == targets.size) "所有目标均已获取" else if (succeeded > 0) "部分目标获取成功，其余路径均已尝试" else "所有目标的授权路径均已尝试"
@@ -397,23 +401,25 @@ class AccountDataActivity: ComponentActivity() {
                                                     TextButton(onClick = { copy(a.mid.toString()) }) { Text("复制 UID") }
                                                 }
                                                 if (a.note.isNotBlank()) Text(a.note)
-                                                Button(onClick = {
-                                                    acquiring = true
-                                                    acquiringNew = false
-                                                    selectedTargets = emptySet()
-                                                    acquisitionResults = emptyMap()
-                                                    acquisitionProgress = ""
-                                                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                                    Text("凭证补全")
-                                                }
-                                                OutlinedButton(onClick = {
-                                                    acquiring = true
-                                                    acquiringNew = true
-                                                    selectedTargets = emptySet()
-                                                    acquisitionResults = emptyMap()
-                                                    acquisitionProgress = ""
-                                                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                                    Text("获取新凭证")
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Button(onClick = {
+                                                        acquiring = true
+                                                        acquiringNew = false
+                                                        selectedTargets = emptySet()
+                                                        acquisitionResults = emptyMap()
+                                                        acquisitionProgress = ""
+                                                    }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                                        Text("凭证补全")
+                                                    }
+                                                    OutlinedButton(onClick = {
+                                                        acquiring = true
+                                                        acquiringNew = true
+                                                        selectedTargets = emptySet()
+                                                        acquisitionResults = emptyMap()
+                                                        acquisitionProgress = ""
+                                                    }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                                        Text("获取新凭证")
+                                                    }
                                                 }
                                                 FlowRow {
                                                     TextButton(onClick = { rename = true }, enabled = !busy) { Text("编辑备注") }
@@ -737,7 +743,10 @@ private fun hasUsableWebSession(cookies: List<CookieRecord>): Boolean {
     }
 }
 
-private fun authorizationCookieSets(account: BiliAccount): List<List<CookieRecord>> {
+private fun authorizationCookieSets(
+    account: BiliAccount,
+    requireSession: Boolean = false
+): List<List<CookieRecord>> {
     val sessions = listOf(account.cookies) +
         account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
     return sessions.map { cookies -> cookies.filter(::isUnexpiredCookie) }
@@ -745,7 +754,9 @@ private fun authorizationCookieSets(account: BiliAccount): List<List<CookieRecor
             val sessdata = cookies.filter { it.name == "SESSDATA" && it.value.isNotBlank() }
             val csrf = cookies.filter { it.name == "bili_jct" && it.value.isNotBlank() }
             val uid = cookies.filter { it.name == "DedeUserID" && it.value.isNotBlank() }
-            sessdata.size == 1 && csrf.size == 1 && uid.size == 1 && uid.single().value.toLongOrNull() == account.mid
+            csrf.size == 1 &&
+                (uid.isEmpty() || (uid.size == 1 && uid.single().value.toLongOrNull() == account.mid)) &&
+                (!requireSession || (sessdata.size == 1 && uid.size == 1 && uid.single().value.toLongOrNull() == account.mid))
         }
         .distinctBy { cookies -> cookies }
 }
@@ -786,7 +797,7 @@ private fun CredentialCompletionPage(
     val hasCookieSession = authorizationCookieSets(account).isNotEmpty()
     val hasAppToken = authorizationAppCredentials(account).isNotEmpty()
     val canAutoAcquire = hasAppToken && hasCookieSession
-    val canAcquireHdOrTv = hasCookieSession
+    val canAcquireHdOrTv = hasCookieSession || authorizationCookieSets(account, requireSession = true).isNotEmpty()
 
     val available = listOf(
         Triple("HD Token", usableAndroidCredentials > 0, "${usableAndroidCredentials}/${androidCredentials.size} 组可用"),
@@ -797,20 +808,20 @@ private fun CredentialCompletionPage(
         listOf(
             MissingCredentialOption(
                 "HD Token", canAcquireHdOrTv,
-                if (canAcquireHdOrTv) "依次尝试所有可用 APP Token 与 Cookie 会话，为当前账号获取新的 HD Token。"
-                else "缺少可用 APP Token 或完整 Cookie 会话，可改用 HD 扫码登录。",
+                if (canAcquireHdOrTv) "使用可用 Token 和 Cookie 会话获取 HD Token。"
+                else "缺少 bili_jct，可改用扫码登录。",
                 "hd"
             ),
             MissingCredentialOption(
                 "TV Token", canAcquireHdOrTv,
-                if (canAcquireHdOrTv) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 TV Token。"
-                else "缺少可用的 Android 系列 Token 或 bili_jct，可改用 TV 扫码登录。",
+                if (canAcquireHdOrTv) "使用可用 Token 和 Cookie 会话获取 TV Token。"
+                else "缺少 bili_jct，可改用扫码登录。",
                 "tv"
             ),
             MissingCredentialOption(
                 "WEB Cookie", canAutoAcquire,
-                if (canAutoAcquire) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 WEB Cookie。"
-                else "缺少可用的 Android 系列 Token 或 bili_jct，可改用 WEB 扫码登录。",
+                if (canAutoAcquire) "使用现有 Token 和 Cookie 会话获取 WEB Cookie。"
+                else "缺少可用 Token 或 bili_jct，可改用扫码登录。",
                 "web"
             )
         )
@@ -834,7 +845,7 @@ private fun CredentialCompletionPage(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("当前已有凭据：", style = MaterialTheme.typography.h6)
+        Text("已有凭证", style = MaterialTheme.typography.h6)
         if (available.none { it.second }) {
             Text("暂无凭据", style = MaterialTheme.typography.body2)
         } else {
@@ -858,11 +869,11 @@ private fun CredentialCompletionPage(
             Text(progress, color = MaterialTheme.colors.primary, style = MaterialTheme.typography.body2)
         }
         Text(
-            if (includeExisting) "选择要获取的新凭证：" else "根据已有的凭据，可以尝试获取（补全）以下凭据：",
+            if (includeExisting) "选择要获取的凭证" else "选择需要补全的凭证",
             style = MaterialTheme.typography.subtitle1
         )
         if (missing.isEmpty()) {
-            Text(if (includeExisting) "没有可用的获取目标。" else "已具备 HD Token、TV Token 和 WEB Cookie。")
+            Text(if (includeExisting) "暂无可获取项目" else "凭证已齐全")
         } else {
             missing.forEach { option ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
