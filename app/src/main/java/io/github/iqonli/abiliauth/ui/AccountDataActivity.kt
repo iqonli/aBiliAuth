@@ -781,7 +781,7 @@ private fun CredentialCompletionPage(
             MissingCredentialOption(
                 "TV Token", canAcquireHdOrTv,
                 if (canAcquireHdOrTv) "使用现有 APP Token 和 Cookie 会话获取 TV Token。"
-                else "缺少 bili_jct，可改用扫码登录。",
+                else "缺少可用 APP Token 或 bili_jct，可改用扫码登录。",
                 "tv"
             ),
             MissingCredentialOption(
