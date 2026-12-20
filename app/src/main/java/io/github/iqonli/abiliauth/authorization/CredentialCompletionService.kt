@@ -12,11 +12,14 @@ import io.github.iqonli.abiliauth.login.QrTicket
 import io.github.iqonli.abiliauth.network.AppSignUtils
 import io.github.iqonli.abiliauth.network.LoginFailure
 import kotlinx.coroutines.delay
+import java.io.IOException
 
 /**
  * Executes one isolated acquisition attempt. The caller owns strategy ordering and retries:
  * every invocation creates a fresh target QR and uses exactly one APP credential + one cookie set.
  */
+internal class AcquisitionDeferredException(message: String) : LoginFailure(message)
+
 internal class CredentialCompletionService(context: Context) {
     private val login = LoginEngine(context)
     private val api = PassportApi()
@@ -41,14 +44,12 @@ internal class CredentialCompletionService(context: Context) {
             "HD Token" -> {
                 val ticket = login.qr("hd")
                 val params = signedParams(ticket.key, app, csrf, "auth_code", mapOf("scanning_type" to "1"))
-                requireSuccess(api.confirmTvQrCode(params, buvid, headers), "HD 授权确认")
-                poll(ticket)
+                confirmAndPoll(ticket, "HD 授权确认") { api.confirmTvQrCode(params, buvid, headers) }
             }
             "TV Token" -> {
                 val ticket = login.qr("tv")
                 val params = signedParams(ticket.key, app, csrf, "auth_code", mapOf("scanning_type" to "1"))
-                requireSuccess(api.confirmTvQrCode(params, buvid, headers), "TV 授权确认")
-                poll(ticket)
+                confirmAndPoll(ticket, "TV 授权确认") { api.confirmTvQrCode(params, buvid, headers) }
             }
             "WEB Cookie" -> {
                 val ticket = login.qr("web")
@@ -69,8 +70,7 @@ internal class CredentialCompletionService(context: Context) {
                     ),
                     headers
                 )
-                requireSuccess(confirm, "WEB 授权确认")
-                poll(ticket)
+                confirmAndPoll(ticket, "WEB 授权确认") { confirm }
             }
             else -> throw LoginFailure("未知凭证目标：$target")
         }
@@ -116,8 +116,9 @@ internal class CredentialCompletionService(context: Context) {
             )
         )
         val headers = clientHeaders("android_hd", buvid) + ("Cookie" to cookieHeader)
-        requireSuccess(api.confirmTvQrCode(params, buvid, headers), "$target Cookie 授权确认")
-        return poll(ticket)
+        return confirmAndPoll(ticket, "$target Cookie 授权确认") {
+            api.confirmTvQrCode(params, buvid, headers)
+        }
     }
 
     private fun clientHeaders(platform: String, buvid: String): Map<String, String> {
@@ -173,6 +174,40 @@ internal class CredentialCompletionService(context: Context) {
         }
     }
 
+    private suspend fun confirmAndPoll(
+        ticket: QrTicket,
+        endpoint: String,
+        request: suspend () -> QrAuthorizationResponse
+    ): LoginCandidate {
+        val response = try {
+            request()
+        } catch (e: IOException) {
+            // The server may have accepted the confirmation before the connection was lost.
+            // Resolve this exact ticket before allowing the caller to move to another strategy.
+            return resolveTicket(ticket)
+        } catch (e: LoginFailure) {
+            val httpCode = Regex("HTTP (\\d+)").find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+            when {
+                httpCode == 429 -> throw AcquisitionDeferredException("触发 HTTP 429 限流，已暂停后续授权尝试")
+                httpCode != null && httpCode in 500..599 -> return resolveTicket(ticket)
+                else -> throw e
+            }
+        }
+        requireSuccess(response, endpoint)
+        return resolveTicket(ticket)
+    }
+
+    private suspend fun resolveTicket(ticket: QrTicket): LoginCandidate = try {
+        poll(ticket)
+    } catch (e: IOException) {
+        throw AcquisitionDeferredException("二维码状态暂时无法确认，已停止切换授权路径，请稍后重试")
+    } catch (e: LoginFailure) {
+        if (e.message?.contains("HTTP 429") == true || e.message?.contains("HTTP 5") == true) {
+            throw AcquisitionDeferredException("二维码状态查询受到服务端限流或错误影响，已停止切换授权路径")
+        }
+        throw e
+    }
+
     private suspend fun poll(ticket: QrTicket): LoginCandidate {
         repeat(90) {
             delay(2_000)
@@ -190,6 +225,7 @@ internal class CredentialCompletionService(context: Context) {
             86038 -> "二维码已过期"
             -111 -> "凭据校验失败"
             -400 -> "授权请求被拒绝 -400"
+            -412 -> throw AcquisitionDeferredException("B 站触发风控限流 -412，已暂停后续授权尝试")
             else -> response.message.ifBlank { "授权失败 ${response.code}" }
         }
         throw LoginFailure("$endpoint：$reason")
