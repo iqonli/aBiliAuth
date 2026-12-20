@@ -63,18 +63,18 @@ internal class CredentialCompletionService(context: Context) {
                 requireSuccess(QrAuthorizationResponse(scene.code, scene.message), "WEB 场景")
                 confirmAndPoll(ticket, "WEB 授权确认") {
                     api.confirmWebQrCode(
-                    signedParams(
-                        ticket.key, app, csrf,
-                        extra = mapOf(
-                            "transient" to (scene.data?.transient ?: false).toString(),
-                            "env_key" to "",
-                            "verify_type" to "verify_tel",
-                            "verify_code" to "",
-                            "verify_key" to ""
-                        )
-                    ),
-                    headers
-                )
+                        signedParams(
+                            ticket.key, app, csrf,
+                            extra = mapOf(
+                                "transient" to (scene.data?.transient ?: false).toString(),
+                                "env_key" to "",
+                                "verify_type" to "verify_tel",
+                                "verify_code" to "",
+                                "verify_key" to ""
+                            )
+                        ),
+                        headers
+                    )
                 }
             }
             else -> throw LoginFailure("未知凭证目标：$target")
@@ -93,7 +93,7 @@ internal class CredentialCompletionService(context: Context) {
         require(target == "HD Token" || target == "TV Token") { "该目标不支持 Cookie 单独授权" }
         val csrf = cookieSet.singleOrNull { it.name == "bili_jct" && it.value.isNotBlank() }?.value
             ?: throw LoginFailure("Cookie 会话缺少唯一 bili_jct")
-        val uid = cookieSet.singleOrNull { it.name == "DedeUserID" }?.value?.toLongOrNull()
+        val uid = cookieSet.singleOrNull { it.name == "DedeUserID" && it.value.isNotBlank() }?.value?.toLongOrNull()
         if (uid != account.mid) throw LoginFailure("Cookie 会话 UID 不匹配")
         val validationCookie = cookieHeader(cookieSet, "https://api.bilibili.com/x/web-interface/nav".toHttpUrl())
         if (validationCookie.isBlank()) throw LoginFailure("Cookie 会话不适用于 B 站验证接口")
