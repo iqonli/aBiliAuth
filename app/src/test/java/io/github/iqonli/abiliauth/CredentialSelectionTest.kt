@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.iqonli.abiliauth
 import io.github.iqonli.abiliauth.data.*
+import io.github.iqonli.abiliauth.network.*
 import org.junit.Assert.*
 import org.junit.Test
 class CredentialSelectionTest {
@@ -17,5 +18,26 @@ class CredentialSelectionTest {
     }
     @Test fun excludesInvalidTokens() {
         assertNull(CredentialSelection.choose(BiliAccount(1,appCredentials=listOf(AppCredential("tv","token",state="已失效")))))
+    }
+
+    @Test fun malformedCredentialUidResponseIsNotClassifiedAsRejectedToken() {
+        val error = assertThrows(LoginFailure::class.java) {
+            validateCredentialMid(0, 123L)
+        }
+        assertFalse(error is AppCredentialRejected)
+        assertEquals("Token 验证响应缺少有效 UID", error.message)
+    }
+
+    @Test fun mismatchedCredentialUidIsRejectedAndRemainsLoginFailure() {
+        val error = assertThrows(AppCredentialRejected::class.java) {
+            validateCredentialMid(456L, 123L)
+        }
+        assertTrue(error is LoginFailure)
+        assertEquals("Token UID 不一致", error.message)
+    }
+
+    @Test fun validCredentialUidIsReturned() {
+        assertEquals(123L, validateCredentialMid(123L, 123L))
+        assertEquals(123L, validateCredentialMid(123L, null))
     }
 }

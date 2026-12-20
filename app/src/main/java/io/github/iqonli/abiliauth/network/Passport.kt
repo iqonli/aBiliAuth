@@ -51,7 +51,7 @@ fun Response<JsonObject>.json(): JsonObject {
     if (!isSuccessful) throw LoginFailure("请求失败 HTTP ${code()}")
     return body() ?: throw LoginFailure("服务器响应为空")
 }
-class LoginFailure(message: String): Exception(message)
+open class LoginFailure(message: String): Exception(message)
 fun JsonObject.checked(): JsonObject {
     if (str("code") != "0") throw LoginFailure("请求失败 ${str("code")}")
     return obj("data")

@@ -101,6 +101,7 @@ class AccountDataActivity: ComponentActivity() {
             val account = state.accounts.find { it.mid == mid }
             var tab by rememberSaveable { mutableStateOf(0) }
             var acquiring by rememberSaveable { mutableStateOf(false) }
+            var acquiringNew by rememberSaveable { mutableStateOf(false) }
             var selectedTargets by remember(mid) { mutableStateOf(setOf<String>()) }
             var acquisitionResults by remember(mid) { mutableStateOf(emptyMap<String, String>()) }
             var acquisitionProgress by remember(mid) { mutableStateOf("") }
@@ -126,18 +127,28 @@ class AccountDataActivity: ComponentActivity() {
                     var succeeded = 0
                     acquisitionProgress = "正在准备凭据"
                     val current = repo.state.value.accounts.single { it.mid == account.mid }
-                    val androidApps = current.appCredentials.filter { it.platform in setOf("android_hd", "android", "android64") }
-                    val sourceApp = current.appCredentials.firstOrNull {
-                        it.credentialId == current.defaultAppCredentialId && it.platform in setOf("android_hd", "android", "android64")
-                    } ?: androidApps.firstOrNull()
-                        ?: throw IllegalStateException("缺少可用于授权的 HD Token")
                     val sourceCookies = authorizationCookieSet(current)
-                        ?: throw IllegalStateException("缺少匹配当前 UID 的 bili_jct，无法使用现有凭据授权")
-                    val csrf = sourceCookies.first { it.name == "bili_jct" }.value
-                    val buvid = sourceCookies.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value.orEmpty()
-                        .ifBlank { sourceApp.buvid }
-                    validateAppCredential(sourceApp, current.mid)
+                        ?: throw IllegalStateException("缺少未过期且匹配当前 UID 的 bili_jct，无法使用现有凭据授权")
+                    val csrf = sourceCookies.first {
+                        it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it)
+                    }.value
                     val service = CredentialCompletionService(this@AccountDataActivity)
+                    var sourceApp: AppCredential? = null
+                    for (candidate in authorizationAppCredentials(current)) {
+                        try {
+                            validateAppCredential(candidate, current.mid)
+                            sourceApp = candidate
+                            break
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: AppCredentialRejected) {
+                            // Explicitly rejected credentials may be skipped in favor of the next candidate.
+                        }
+                    }
+                    val selectedSourceApp = sourceApp
+                        ?: throw IllegalStateException("所有 Android 系列 Token 均无法通过验证，请改用扫码登录")
+                    val buvid = sourceCookies.firstOrNull { it.name == "buvid3" && it.value.isNotBlank() }?.value.orEmpty()
+                        .ifBlank { selectedSourceApp.buvid }
                     var expectedRevision = current.revision
                     for (target in targets) {
                         try {
@@ -146,13 +157,13 @@ class AccountDataActivity: ComponentActivity() {
                             if (latest.revision != expectedRevision) throw IllegalStateException("账号凭据已变化，请重新尝试")
                             when (target) {
                                 "WEB Cookie" -> {
-                                    val candidate = service.acquireWeb(current, sourceApp, csrf)
+                                    val candidate = service.acquireWeb(current, selectedSourceApp, csrf)
                                     val validated = validateCandidate(candidate)
                                     if (validated.mid != current.mid) throw IllegalStateException("WEB 授权 UID 不一致")
                                     repo.save(validated.copy(source = "HD 授权 WEB"), expectedRevision = expectedRevision)
                                 }
                                 "TV Token" -> {
-                                    val candidate = service.acquireTv(current, sourceApp, csrf, buvid)
+                                    val candidate = service.acquireTv(current, selectedSourceApp, csrf, buvid)
                                     val credential = candidate.apps.firstOrNull { it.platform == "tv" }
                                         ?: throw IllegalStateException("TV 授权未返回 Token")
                                     validateAppCredential(credential, current.mid)
@@ -176,12 +187,14 @@ class AccountDataActivity: ComponentActivity() {
                         }
                     }
                     acquisitionProgress = if (succeeded > 0) "获取完成" else "获取未完成"
-                    status = if (succeeded > 0) "凭据补全完成" else "未能获取所选凭据"
+                    status = if (succeeded > 0) {
+                        if (acquiringNew) "新凭证获取完成" else "凭证补全完成"
+                    } else "未能获取所选凭据"
                 }
             }
             val snackbar = remember { SnackbarHostState() }
             BackHandler(manage && mid==null) {manage=false;selected=emptySet()}
-            BackHandler(acquiring) { if (!busy) acquiring = false }
+            BackHandler(acquiring) { if (!busy) { acquiring = false; acquiringNew = false } }
             LaunchedEffect(Unit) { work { repo.load(); ready = true } }
             LaunchedEffect(status) {
                 val message = status
@@ -214,8 +227,8 @@ class AccountDataActivity: ComponentActivity() {
                     TopAppBar(
                         backgroundColor = MaterialTheme.colors.surface,
                         contentColor = MaterialTheme.colors.onSurface,
-                        title = { Text(if (acquiring) "获取更多凭据" else if (mid == null) "备份与恢复" else account?.displayName ?: "账号") },
-                        navigationIcon = { IconButton(onClick = { if (acquiring) acquiring = false else finish() }, enabled = !busy) { Icon(Icons.Default.ArrowBack, "返回") } }
+                        title = { Text(if (acquiring) if (acquiringNew) "获取新凭证" else "凭证补全" else if (mid == null) "备份与恢复" else account?.displayName ?: "账号") },
+                        navigationIcon = { IconButton(onClick = { if (acquiring) { acquiring = false; acquiringNew = false } else finish() }, enabled = !busy) { Icon(Icons.Default.ArrowBack, "返回") } }
                     )
                 }
             ) { padding ->
@@ -229,6 +242,7 @@ class AccountDataActivity: ComponentActivity() {
                             if (acquiring) {
                                 CredentialCompletionPage(
                                     account = a,
+                                    includeExisting = acquiringNew,
                                     selectedTargets = selectedTargets,
                                     onSelectionChange = { name, checked ->
                                         selectedTargets = if (checked) selectedTargets + name else selectedTargets - name
@@ -237,14 +251,14 @@ class AccountDataActivity: ComponentActivity() {
                                     progress = acquisitionProgress,
                                     busy = busy,
                                     onSelectAll = {
-                                        val hasHdSource = a.appCredentials.any { it.platform in setOf("android_hd", "android", "android64") }
-                                        val hasCsrf = authorizationCookieSet(a) != null
-                                        selectedTargets = if (hasHdSource && hasCsrf) {
+                                        val canAutoAcquire = authorizationAppCredential(a) != null &&
+                                            authorizationCookieSet(a) != null
+                                        selectedTargets = if (canAutoAcquire) {
                                             buildSet {
-                                                if (a.appCredentials.none { it.platform == "tv" }) add("TV Token")
-                                                val hasWebCookie = a.cookies.any { it.name == "SESSDATA" } ||
-                                                    a.webSessions.any { session -> session.cookies.any { it.name == "SESSDATA" } }
-                                                if (!hasWebCookie) add("WEB Cookie")
+                                                if (acquiringNew || a.appCredentials.none { it.platform == "tv" && isUsableAppCredential(it) }) add("TV Token")
+                                                val hasWebCookie = (a.webState != "已失效" && hasUsableWebSession(a.cookies)) ||
+                                                    a.webSessions.any { session -> hasUsableWebSession(session.cookies) }
+                                                if (acquiringNew || !hasWebCookie) add("WEB Cookie")
                                             }
                                         } else emptySet()
                                     },
@@ -278,11 +292,21 @@ class AccountDataActivity: ComponentActivity() {
                                                 if (a.note.isNotBlank()) Text(a.note)
                                                 Button(onClick = {
                                                     acquiring = true
+                                                    acquiringNew = false
                                                     selectedTargets = emptySet()
                                                     acquisitionResults = emptyMap()
                                                     acquisitionProgress = ""
                                                 }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                                    Text("获取更多凭据")
+                                                    Text("凭证补全")
+                                                }
+                                                OutlinedButton(onClick = {
+                                                    acquiring = true
+                                                    acquiringNew = true
+                                                    selectedTargets = emptySet()
+                                                    acquisitionResults = emptyMap()
+                                                    acquisitionProgress = ""
+                                                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                                                    Text("获取新凭证")
                                                 }
                                                 FlowRow {
                                                     TextButton(onClick = { rename = true }, enabled = !busy) { Text("编辑备注") }
@@ -318,8 +342,8 @@ class AccountDataActivity: ComponentActivity() {
                                                 Text("${credentials.size} 组凭据", style = MaterialTheme.typography.h6)
                                                 if (credentials.isEmpty()) {
                                                     Text("未添加")
-                                                    OutlinedButton(onClick = { acquiring = true; selectedTargets = emptySet() }) {
-                                                        Text("获取更多凭据")
+                                                    OutlinedButton(onClick = { acquiring = true; acquiringNew = false; selectedTargets = emptySet(); acquisitionResults = emptyMap(); acquisitionProgress = "" }) {
+                                                        Text("凭证补全")
                                                     }
                                                 }
                                                 credentials.forEach { c ->
@@ -367,7 +391,7 @@ class AccountDataActivity: ComponentActivity() {
                                                 }
                                                 if (a.cookies.isEmpty()) {
                                                     Text("未添加", style = MaterialTheme.typography.body2)
-                                                    OutlinedButton(onClick = { acquiring = true; selectedTargets = emptySet() }, enabled = !busy) { Text("获取更多凭据") }
+                                                    OutlinedButton(onClick = { acquiring = true; acquiringNew = false; selectedTargets = emptySet(); acquisitionResults = emptyMap(); acquisitionProgress = "" }, enabled = !busy) { Text("凭证补全") }
                                                 } else if (a.webState == "已登录") {
                                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                                         Text("已登录", style = MaterialTheme.typography.body2, modifier = Modifier.weight(1f))
@@ -575,13 +599,48 @@ private data class EditPayload(val mid: Long,val revision: String,val kind: Stri
 }
 
 
+private fun isUsableAppCredential(credential: AppCredential): Boolean {
+    val now = System.currentTimeMillis()
+    return credential.accessToken.isNotBlank() && credential.state != "已失效" &&
+        credential.state != "已过期" && (credential.expiresAt == null || credential.expiresAt > now)
+}
+
+private fun authorizationAppCredentials(account: BiliAccount): List<AppCredential> =
+    account.appCredentials.filter { credential ->
+        credential.platform in setOf("android_hd", "android", "android64") && isUsableAppCredential(credential)
+    }.sortedWith(
+        compareByDescending<AppCredential> { it.credentialId == account.defaultAppCredentialId }
+            .thenByDescending { it.state == "已验证" }.thenByDescending { it.updatedAt }
+    )
+
+private fun authorizationAppCredential(account: BiliAccount): AppCredential? =
+    authorizationAppCredentials(account).firstOrNull()
+
+private fun isUnexpiredCookie(cookie: CookieRecord): Boolean =
+    cookie.expiresAt == null || cookie.expiresAt > System.currentTimeMillis()
+
+private fun hasUsableWebSession(cookies: List<CookieRecord>): Boolean {
+    val hasSessdata = cookies.any {
+        it.name == "SESSDATA" && it.value.isNotBlank() && isUnexpiredCookie(it)
+    }
+    if (!hasSessdata) return false
+    val csrfCookies = cookies.filter { it.name == "bili_jct" }
+    return csrfCookies.isEmpty() || csrfCookies.any {
+        it.value.isNotBlank() && isUnexpiredCookie(it)
+    }
+}
+
 private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? {
-    val cookieSets = listOf(account.cookies) +
-        account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
+    val cookieSets = listOf(account.cookies) + account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
     return cookieSets.firstOrNull { cookies ->
-        val csrf = cookies.firstOrNull { it.name == "bili_jct" && it.value.isNotBlank() }
-        val uid = cookies.firstOrNull { it.name == "DedeUserID" }?.value?.toLongOrNull()
-        csrf != null && (uid == null || uid == account.mid)
+        val hasUsableCsrf = cookies.any {
+            it.name == "bili_jct" && it.value.isNotBlank() && isUnexpiredCookie(it)
+        }
+        val uidCookies = cookies.filter { it.name == "DedeUserID" }
+        val uidMatches = uidCookies.all {
+            it.value.toLongOrNull() == account.mid
+        }
+        hasUsableCsrf && uidMatches
     }
 }
 
@@ -595,6 +654,7 @@ private data class MissingCredentialOption(
 @Composable
 private fun CredentialCompletionPage(
     account: BiliAccount,
+    includeExisting: Boolean,
     selectedTargets: Set<String>,
     onSelectionChange: (String, Boolean) -> Unit,
     results: Map<String, String>,
@@ -608,22 +668,44 @@ private fun CredentialCompletionPage(
     val androidCredentials = account.appCredentials.filter {
         it.platform in setOf("android_hd", "android", "android64")
     }
+    val usableAndroidCredentials = androidCredentials.count(::isUsableAppCredential)
     val tvCredentials = account.appCredentials.filter { it.platform == "tv" }
-    val currentWeb = account.cookies.any { it.name == "SESSDATA" }
-    val historyWebCount = account.webSessions.count { session -> session.cookies.any { it.name == "SESSDATA" } }
+    val usableTvCredentials = tvCredentials.count(::isUsableAppCredential)
+    val currentWeb = account.webState != "已失效" && hasUsableWebSession(account.cookies)
+    val historyWebCount = account.webSessions.count { session -> hasUsableWebSession(session.cookies) }
     val hasWeb = currentWeb || historyWebCount > 0
-    val canAutoAcquire = androidCredentials.isNotEmpty() && authorizationCookieSet(account) != null
+    val canAutoAcquire = authorizationAppCredentials(account).isNotEmpty() && authorizationCookieSet(account) != null
 
     val available = listOf(
-        Triple("HD Token", androidCredentials.isNotEmpty(), "${androidCredentials.size} 组"),
-        Triple("TV Token", tvCredentials.isNotEmpty(), "${tvCredentials.size} 组"),
+        Triple("HD Token", usableAndroidCredentials > 0, "${usableAndroidCredentials}/${androidCredentials.size} 组可用"),
+        Triple("TV Token", usableTvCredentials > 0, "${usableTvCredentials}/${tvCredentials.size} 组可用"),
         Triple("WEB Cookie", hasWeb, if (hasWeb) "当前 ${if (currentWeb) "有" else "无"}，历史 $historyWebCount 组" else "")
     )
-    val missing = buildList {
-        if (androidCredentials.isEmpty()) add(MissingCredentialOption(
+    val missing = if (includeExisting) {
+        listOf(
+            MissingCredentialOption(
+                "HD Token", false,
+                "通过 HD 二维码登录，为当前账号获取一份新的 HD Token。",
+                "hd"
+            ),
+            MissingCredentialOption(
+                "TV Token", canAutoAcquire,
+                if (canAutoAcquire) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 TV Token。"
+                else "缺少可用的 Android 系列 Token 或 bili_jct，可改用 TV 扫码登录。",
+                "tv"
+            ),
+            MissingCredentialOption(
+                "WEB Cookie", canAutoAcquire,
+                if (canAutoAcquire) "使用现有 APP Token 与 bili_jct 授权，直接获取一份新的 WEB Cookie。"
+                else "缺少可用的 Android 系列 Token 或 bili_jct，可改用 WEB 扫码登录。",
+                "web"
+            )
+        )
+    } else buildList {
+        if (usableAndroidCredentials == 0) add(MissingCredentialOption(
             "HD Token", false, "无法由现有 TV Token 或 WEB Cookie 自动生成，需要重新登录。", ""
         ))
-        if (tvCredentials.isEmpty()) add(MissingCredentialOption(
+        if (usableTvCredentials == 0) add(MissingCredentialOption(
             "TV Token", canAutoAcquire,
             if (canAutoAcquire) "使用现有 HD Token 和 bili_jct 授权获取。" else "需要 HD Token 和 bili_jct，可改用 TV 扫码登录。",
             "tv"
@@ -663,11 +745,11 @@ private fun CredentialCompletionPage(
             Text(progress, color = MaterialTheme.colors.primary, style = MaterialTheme.typography.body2)
         }
         Text(
-            "根据已有的凭据，可以尝试获取（补全）以下凭据：",
+            if (includeExisting) "选择要获取的新凭证：" else "根据已有的凭据，可以尝试获取（补全）以下凭据：",
             style = MaterialTheme.typography.subtitle1
         )
         if (missing.isEmpty()) {
-            Text("已具备 HD Token、TV Token 和 WEB Cookie。")
+            Text(if (includeExisting) "没有可用的获取目标。" else "已具备 HD Token、TV Token 和 WEB Cookie。")
         } else {
             missing.forEach { option ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -688,9 +770,13 @@ private fun CredentialCompletionPage(
                                 color = MaterialTheme.colors.onSurface.copy(alpha = .65f)
                             )
                         }
-                        if (!option.canAutoAcquire) {
+                        if (!option.canAutoAcquire || option.fallbackMode.isNotBlank()) {
                             TextButton(onClick = { onLogin(option.fallbackMode) }, enabled = !busy) {
-                                Text(if (option.fallbackMode.isBlank()) "前往登录" else "扫码登录")
+                                Text(when (option.fallbackMode) {
+                                    "hd" -> "HD 二维码登录"
+                                    "" -> "前往登录"
+                                    else -> "扫码登录"
+                                })
                             }
                         }
                     }
@@ -724,7 +810,7 @@ private fun CredentialCompletionPage(
             Text(if (busy) "正在获取" else "尝试获取选中")
         }
         Text(
-            "成功获取后会自动合并到当前账号。失败的项目会保留在下方，可重新尝试或改用登录方式。",
+            if (includeExisting) "新获取的凭据会追加到当前账号，HD Token 需要完成一次二维码登录。" else "成功获取后会自动合并到当前账号。失败的项目会保留在下方，可重新尝试或改用登录方式。",
             style = MaterialTheme.typography.caption,
             color = MaterialTheme.colors.onSurface.copy(alpha = .6f)
         )
