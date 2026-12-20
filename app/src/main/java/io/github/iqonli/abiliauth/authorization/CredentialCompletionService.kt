@@ -95,19 +95,15 @@ internal class CredentialCompletionService(context: Context) {
         codeField: String = "qrcode_key",
         extra: Map<String, String> = emptyMap()
     ): Map<String, String> {
-        val hd = app.platform == "android_hd"
         val params = mapOf(
             "access_key" to app.accessToken,
             codeField to key,
-            "build" to if (hd) "2001100" else "8430300",
+            "build" to "8430300",
             "csrf" to csrf,
             "disable_rcmd" to "0",
-            "mobi_app" to if (hd) "android_hd" else "android",
+            "mobi_app" to "android",
             "platform" to "android",
-            "statistics" to if (hd)
-                """{"appId":5,"platform":3,"version":"2.0.1","abtest":""}"""
-            else
-                """{"appId":1,"platform":3,"version":"8.43.0","abtest":""}""",
+            "statistics" to """{"appId":1,"platform":3,"version":"8.43.0","abtest":""}""",
             "ts" to AppSignUtils.getTimestamp().toString()
         ) + extra
 
