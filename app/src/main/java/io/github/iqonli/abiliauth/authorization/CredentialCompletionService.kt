@@ -126,12 +126,6 @@ internal class CredentialCompletionService(context: Context) {
             "android_hd" -> "Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android model/android mobi_app/android_hd build/2001100 channel/master innerVer/2001100 osVer/14 network/2"
             else -> "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/15 network/2"
         }
-        val appKey = when (platform) {
-            "tv" -> AppSignUtils.TV_APP_KEY
-            "android_hd" -> AppSignUtils.ANDROID_HD_APP_KEY
-            "android" -> AppSignUtils.ANDROID_APP_KEY
-            else -> AppSignUtils.ANDROID64_APP_KEY
-        }
         return mapOf(
             "User-Agent" to ua,
             "app-key" to platform,
