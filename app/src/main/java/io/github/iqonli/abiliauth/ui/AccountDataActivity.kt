@@ -127,11 +127,8 @@ class AccountDataActivity: ComponentActivity() {
                     var succeeded = 0
                     acquisitionProgress = "正在准备凭据"
                     val current = repo.state.value.accounts.single { it.mid == account.mid }
-                    val androidApps = current.appCredentials.filter { it.platform in setOf("android_hd", "android", "android64") }
-                    val sourceApp = current.appCredentials.firstOrNull {
-                        it.credentialId == current.defaultAppCredentialId && it.platform in setOf("android_hd", "android", "android64")
-                    } ?: androidApps.firstOrNull()
-                        ?: throw IllegalStateException("缺少可用于授权的 HD Token")
+                    val sourceApp = authorizationAppCredential(current)
+                        ?: throw IllegalStateException("缺少可用的 Android 系列 Token，请改用扫码登录")
                     val sourceCookies = authorizationCookieSet(current)
                         ?: throw IllegalStateException("缺少匹配当前 UID 的 bili_jct，无法使用现有凭据授权")
                     val csrf = sourceCookies.first { it.name == "bili_jct" }.value
@@ -177,7 +174,9 @@ class AccountDataActivity: ComponentActivity() {
                         }
                     }
                     acquisitionProgress = if (succeeded > 0) "获取完成" else "获取未完成"
-                    status = if (succeeded > 0) "凭据补全完成" else "未能获取所选凭据"
+                    status = if (succeeded > 0) {
+                        if (acquiringNew) "新凭证获取完成" else "凭证补全完成"
+                    } else "未能获取所选凭据"
                 }
             }
             val snackbar = remember { SnackbarHostState() }
@@ -239,9 +238,9 @@ class AccountDataActivity: ComponentActivity() {
                                     progress = acquisitionProgress,
                                     busy = busy,
                                     onSelectAll = {
-                                        val hasHdSource = a.appCredentials.any { it.platform in setOf("android_hd", "android", "android64") }
-                                        val hasCsrf = authorizationCookieSet(a) != null
-                                        selectedTargets = if (hasHdSource && hasCsrf) {
+                                        val canAutoAcquire = authorizationAppCredential(a) != null &&
+                                            authorizationCookieSet(a) != null
+                                        selectedTargets = if (canAutoAcquire) {
                                             buildSet {
                                                 if (acquiringNew || a.appCredentials.none { it.platform == "tv" }) add("TV Token")
                                                 val hasWebCookie = a.cookies.any { it.name == "SESSDATA" } ||
@@ -587,6 +586,21 @@ private data class EditPayload(val mid: Long,val revision: String,val kind: Stri
 }
 
 
+private fun authorizationAppCredential(account: BiliAccount): AppCredential? {
+    val now = System.currentTimeMillis()
+    val valid = account.appCredentials.filter { credential ->
+        credential.platform in setOf("android_hd", "android", "android64") &&
+            credential.accessToken.isNotBlank() &&
+            credential.state != "已失效" &&
+            (credential.expiresAt == null || credential.expiresAt > now)
+    }
+    return valid.firstOrNull { it.credentialId == account.defaultAppCredentialId }
+        ?: valid.sortedWith(
+            compareByDescending<AppCredential> { it.state == "已验证" }
+                .thenByDescending { it.updatedAt }
+        ).firstOrNull()
+}
+
 private fun authorizationCookieSet(account: BiliAccount): List<CookieRecord>? {
     val cookieSets = listOf(account.cookies) +
         account.webSessions.sortedByDescending { it.capturedAt }.map { it.cookies }
@@ -625,7 +639,7 @@ private fun CredentialCompletionPage(
     val currentWeb = account.cookies.any { it.name == "SESSDATA" }
     val historyWebCount = account.webSessions.count { session -> session.cookies.any { it.name == "SESSDATA" } }
     val hasWeb = currentWeb || historyWebCount > 0
-    val canAutoAcquire = androidCredentials.isNotEmpty() && authorizationCookieSet(account) != null
+    val canAutoAcquire = authorizationAppCredential(account) != null && authorizationCookieSet(account) != null
 
     val available = listOf(
         Triple("HD Token", androidCredentials.isNotEmpty(), "${androidCredentials.size} 组"),
@@ -721,11 +735,10 @@ private fun CredentialCompletionPage(
                                 color = MaterialTheme.colors.onSurface.copy(alpha = .65f)
                             )
                         }
-                        if (!option.canAutoAcquire) {
+                        if (option.fallbackMode.isNotBlank()) {
                             TextButton(onClick = { onLogin(option.fallbackMode) }, enabled = !busy) {
                                 Text(when (option.fallbackMode) {
                                     "hd" -> "HD 二维码登录"
-                                    "" -> "前往登录"
                                     else -> "扫码登录"
                                 })
                             }
